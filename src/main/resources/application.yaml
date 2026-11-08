@@ -1,3 +1,10 @@
 spring:
   application:
     name: nouri
+
+firebase:
+  # Service account key downloaded from Firebase console > Project settings > Service accounts.
+  # Relative paths start from the project root. Override with the FIREBASE_CREDENTIALS_PATH env var.
+  credentials-path: ${FIREBASE_CREDENTIALS_PATH:secrets/firebase-service-account.json}
+  # Pings Firestore once at startup so a bad key fails fast with a clear log line.
+  startup-check: true
