@@ -2,6 +2,7 @@ package com.shayanalejandra.nouri.entity.CatalogueAndOffers;
 
 import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
 import lombok.*;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 @Data
 @NoArgsConstructor

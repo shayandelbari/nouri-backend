@@ -1,7 +1,9 @@
 package com.shayanalejandra.nouri.entity.RestaurantSide;
 
 import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
+import com.shayanalejandra.nouri.entity.SharedEnums.RequestStatus;
 import lombok.*;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 @Data
 @NoArgsConstructor
@@ -22,10 +24,6 @@ public class CategoryRequest extends BaseEntity {
     public enum CategoryType{
         RESTAURANT_CATEGORY, FOOD_CATEGORY, FOOD_TAG
     }
-    public enum RequestStatus{
-        PENDING, APPROVED, REJECTED
-    }
-
 
     //Honestly not sure what this do
     public void approve(String adminUid, String finalName){

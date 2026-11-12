@@ -1,8 +1,7 @@
 package com.shayanalejandra.nouri.entity.RestaurantSide;
 
-import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 import lombok.*;
-
 import java.time.DayOfWeek;
 import java.time.ZonedDateTime;
 

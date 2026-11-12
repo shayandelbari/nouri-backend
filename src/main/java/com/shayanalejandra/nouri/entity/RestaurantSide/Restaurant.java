@@ -3,6 +3,7 @@ package com.shayanalejandra.nouri.entity.RestaurantSide;
 import com.shayanalejandra.nouri.entity.Identity.User;
 import com.shayanalejandra.nouri.entity.CatalogueAndOffers.Image;
 import lombok.*;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 @Data
 @NoArgsConstructor

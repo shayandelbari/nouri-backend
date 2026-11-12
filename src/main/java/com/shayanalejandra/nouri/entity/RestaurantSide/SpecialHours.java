@@ -1,6 +1,6 @@
 package com.shayanalejandra.nouri.entity.RestaurantSide;
 
-import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;

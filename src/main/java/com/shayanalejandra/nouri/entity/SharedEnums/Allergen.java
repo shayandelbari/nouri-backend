@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.entity;
+package com.shayanalejandra.nouri.entity.SharedEnums;
 
 public enum Allergen{
     PEANUTS, TREE_NUTS, SESAME, MILK, EGGS, FISH,

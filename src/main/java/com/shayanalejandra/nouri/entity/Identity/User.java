@@ -1,6 +1,7 @@
 package com.shayanalejandra.nouri.entity.Identity;
 
 import lombok.*;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 import java.util.List;
 

@@ -1,10 +1,12 @@
 package com.shayanalejandra.nouri.entity.CatalogueAndOffers;
 
-import com.shayanalejandra.nouri.entity.Allergen;
+import com.google.cloud.firestore.annotation.Exclude;
+import com.shayanalejandra.nouri.entity.SharedEnums.Allergen;
 import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
 import com.shayanalejandra.nouri.entity.RestaurantSide.Branch;
 import com.shayanalejandra.nouri.entity.RestaurantSide.Restaurant;
 import lombok.*;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 import java.security.Timestamp;
 import java.util.List;
@@ -66,7 +68,6 @@ public class Posting extends BaseEntity {
         //not sure what this would do
     }
 
-    //Which exclude is it?
     @Exclude
     public boolean isAvailable(){
         return status == PostingStatus.ACTIVE;

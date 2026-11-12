@@ -5,6 +5,7 @@ import com.shayanalejandra.nouri.entity.CatalogueAndOffers.Location;
 import lombok.*;
 import java.time.ZonedDateTime;
 import java.util.List;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 @Data
 @NoArgsConstructor
@@ -28,6 +29,7 @@ public class Branch extends BaseEntity {
 
     public boolean isOpenAt(ZonedDateTime time){
         //return this.workingHours.contains(time);
+        return false;
     }
 
 

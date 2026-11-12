@@ -1,12 +1,11 @@
 package com.shayanalejandra.nouri.entity.Identity;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.IgnoreExtraProperties;
 
-import com.google.firebase.firestore.DocumentId;
-import com.google.firebase.firestore.ServerTimestamp;
+import com.google.cloud.firestore.annotation.DocumentId;
+import com.google.cloud.firestore.annotation.ServerTimestamp;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 import java.sql.Timestamp;
 
 //All classes inherit from it to get an ID

@@ -1,9 +1,10 @@
 package com.shayanalejandra.nouri.entity.CatalogueAndOffers;
 
-import com.shayanalejandra.nouri.entity.Allergen;
+import com.shayanalejandra.nouri.entity.SharedEnums.Allergen;
 import com.shayanalejandra.nouri.entity.Identity.BaseEntity;
 import lombok.*;
 import java.util.List;
+import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 
 @Data
 @NoArgsConstructor
