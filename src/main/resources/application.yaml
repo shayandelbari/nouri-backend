@@ -1,8 +1,19 @@
 spring:
   application:
     name: nouri
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Firebase ID tokens are standard JWTs signed by Google. Spring checks the signature
+          # with these public keys, then checks the issuer and audience belong to our project.
+          jwk-set-uri: https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com
+          issuer-uri: https://securetoken.google.com/${firebase.project-id}
+          audiences: ${firebase.project-id}
 
 firebase:
+  # Not a secret: the project id is public and appears in every ID token.
+  project-id: nouri-shayanalejandra
   # Service account key downloaded from Firebase console > Project settings > Service accounts.
   # Relative paths start from the project root. Override with the FIREBASE_CREDENTIALS_PATH env var.
   credentials-path: ${FIREBASE_CREDENTIALS_PATH:secrets/firebase-service-account.json}
