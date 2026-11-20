@@ -1,5 +1,6 @@
-package com.shayanalejandra.nouri.repository;
+package com.shayanalejandra.nouri.repository.identity;
 
+import com.shayanalejandra.nouri.repository.FirestoreRepository;
 import org.springframework.stereotype.Repository;
 
 import com.google.cloud.firestore.Firestore;

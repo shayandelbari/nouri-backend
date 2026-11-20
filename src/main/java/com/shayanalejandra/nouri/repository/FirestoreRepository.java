@@ -106,4 +106,9 @@ public abstract class FirestoreRepository<T extends BaseEntity> {
         }
         return false;
     }
+
+    public void deleteById(String id){
+        //Await already handles any unforeseen errors
+        await(collection.document(id).delete());
+    }
 }

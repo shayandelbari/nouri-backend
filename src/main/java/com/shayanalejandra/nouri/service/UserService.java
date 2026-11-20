@@ -8,7 +8,7 @@ import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
-import com.shayanalejandra.nouri.repository.UserRepository;
+import com.shayanalejandra.nouri.repository.identity.UserRepository;
 
 import lombok.RequiredArgsConstructor;
 
