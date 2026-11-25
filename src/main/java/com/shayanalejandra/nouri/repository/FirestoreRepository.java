@@ -1,5 +1,10 @@
 package com.shayanalejandra.nouri.repository;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
@@ -33,6 +38,30 @@ public abstract class FirestoreRepository<T extends BaseEntity> {
     public Optional<T> findById(String id) {
         DocumentSnapshot snapshot = await(collection.document(id).get());
         return snapshot.exists() ? Optional.of(snapshot.toObject(type)) : Optional.empty();
+    }
+
+    /**
+     * Loads many documents in one round-trip instead of one call per id.
+     * Ids with no document are simply left out of the map. Always returns a mutable map,
+     * so get(null) is safe for callers.
+     */
+    public Map<String, T> findAllByIds(Collection<String> ids) {
+        DocumentReference[] refs = ids.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(collection::document)
+                .toArray(DocumentReference[]::new);
+        Map<String, T> result = new HashMap<>();
+        if (refs.length == 0) {
+            return result; // getAll() with no references isn't allowed
+        }
+        List<DocumentSnapshot> snapshots = await(collection.getFirestore().getAll(refs));
+        for (DocumentSnapshot snapshot : snapshots) {
+            if (snapshot.exists()) {
+                result.put(snapshot.getId(), snapshot.toObject(type));
+            }
+        }
+        return result;
     }
 
     public boolean existsById(String id) {
