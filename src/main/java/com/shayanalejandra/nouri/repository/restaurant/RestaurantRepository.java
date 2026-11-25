@@ -8,6 +8,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RestaurantRepository extends FirestoreRepository<Restaurant> {
     public RestaurantRepository(Firestore firestore) {
-        super(firestore, "Restaurant", Restaurant.class);
+        super(firestore, "restaurants", Restaurant.class);
     }
 }

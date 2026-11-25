@@ -11,4 +11,10 @@ public class PostingRepository extends FirestoreRepository<Posting> {
         super(firestore, "postings", Posting.class);
     }
 
+    /** True if at least one posting (in any status) was made from this food item. */
+    public boolean existsByFoodItemId(String foodItemId) {
+        return !await(
+                collection.whereEqualTo("foodItemId", foodItemId).limit(1).get()
+        ).isEmpty();
+    }
 }
