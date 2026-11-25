@@ -3,7 +3,6 @@ package com.shayanalejandra.nouri.service;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.shayanalejandra.nouri.exception.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.shayanalejandra.nouri.dto.foodItem.FoodItemRequest;
@@ -11,10 +10,13 @@ import com.shayanalejandra.nouri.dto.foodItem.FoodItemResponse;
 import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
 import com.shayanalejandra.nouri.entity.catalogue.FoodCategory;
 import com.shayanalejandra.nouri.entity.catalogue.FoodTag;
+import com.shayanalejandra.nouri.exception.ConflictException;
+import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
 import com.shayanalejandra.nouri.repository.catalogue.FoodCategoryRepository;
 import com.shayanalejandra.nouri.repository.catalogue.FoodTagRepository;
+import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -25,6 +27,7 @@ public class FoodItemService {
     private final FoodItemRepository foodItemRepository;
     private final FoodCategoryRepository foodCategoryRepository;
     private final FoodTagRepository foodTagRepository;
+    private final PostingRepository postingRepository;
 
     //CREATE
     public FoodItemResponse createFoodItem(FoodItemRequest request, String restaurantId) {
@@ -99,7 +102,7 @@ public class FoodItemService {
 
         // 2. Make sure this restaurant owns the FoodItem
         if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new AccessDeniedException("You cannot update this food item");
+            throw new ForbiddenException("You cannot update this food item");
         }
 
         // 3. Validate the category
@@ -184,6 +187,9 @@ public class FoodItemService {
     }
 
     //DELETE
+    // Only items that were never posted can be deleted for real (e.g. a typo).
+    // Once a posting points at an item, deleting it would leave that posting pointing at nothing,
+    // so the restaurant has to archive it instead (see updateFoodItemStatus).
     public void deleteFoodItem(String foodItemId, String restaurantId) {
 
         // 1. Find the FoodItem
@@ -192,10 +198,16 @@ public class FoodItemService {
 
         // 2. Check ownership
         if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new AccessDeniedException("You cannot delete this food item");
+            throw new ForbiddenException("You cannot delete this food item");
         }
 
-        // 3. Delete it
+        // 3. Refuse if any posting was made from it -> 409 Conflict
+        if (postingRepository.existsByFoodItemId(foodItemId)) {
+            throw new ConflictException(
+                    "This food item has postings and can't be deleted. Archive it instead.");
+        }
+
+        // 4. Never used, safe to delete
         foodItemRepository.deleteById(foodItemId);
     }
 
@@ -210,7 +222,7 @@ public class FoodItemService {
                 .orElseThrow(() -> new NotFoundException("Food item not found"));
 
         if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new AccessDeniedException("You cannot update this food item");
+            throw new ForbiddenException("You cannot update this food item");
         }
 
         foodItem.setArchived(archived);
