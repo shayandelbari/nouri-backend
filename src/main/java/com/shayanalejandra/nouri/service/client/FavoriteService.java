@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.service;
+package com.shayanalejandra.nouri.service.client;
 
 import java.util.List;
 import java.util.Map;
@@ -14,6 +14,7 @@ import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.FavoriteRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
+import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 

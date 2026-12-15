@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.controller;
+package com.shayanalejandra.nouri.controller.catalogue;
 
 import java.net.URI;
 import java.util.List;
@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.foodCategory.FoodCategoryRequest;
 import com.shayanalejandra.nouri.dto.foodCategory.FoodCategoryResponse;
-import com.shayanalejandra.nouri.service.FoodCategoryService;
+import com.shayanalejandra.nouri.service.catalogue.FoodCategoryService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

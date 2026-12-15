@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.service;
+package com.shayanalejandra.nouri.service.client;
 
 import java.util.ArrayList;
 
@@ -12,6 +12,7 @@ import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.ClientRepository;
+import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 

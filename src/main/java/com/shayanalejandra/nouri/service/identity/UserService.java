@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.service;
+package com.shayanalejandra.nouri.service.identity;
 
 import org.springframework.stereotype.Service;
 

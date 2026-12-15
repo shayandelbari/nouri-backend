@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.controller;
+package com.shayanalejandra.nouri.controller.client;
 
 import java.net.URI;
 import java.util.List;
@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.favorite.FavoriteResponse;
-import com.shayanalejandra.nouri.service.FavoriteService;
+import com.shayanalejandra.nouri.service.client.FavoriteService;
 
 import lombok.RequiredArgsConstructor;
 

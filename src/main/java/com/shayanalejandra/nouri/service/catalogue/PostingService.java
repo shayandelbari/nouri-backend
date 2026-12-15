@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.service;
+package com.shayanalejandra.nouri.service.catalogue;
 
 import java.time.Instant;
 import java.util.List;

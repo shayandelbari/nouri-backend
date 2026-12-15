@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.service;
+package com.shayanalejandra.nouri.service.catalogue;
 
 import java.util.Collection;
 import java.util.List;
@@ -14,6 +14,7 @@ import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.FoodCategoryRepository;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
+import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 

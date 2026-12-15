@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.controller;
+package com.shayanalejandra.nouri.controller.client;
 
 import java.net.URI;
 
@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.client.ClientRequest;
 import com.shayanalejandra.nouri.dto.client.ClientResponse;
-import com.shayanalejandra.nouri.service.ClientService;
+import com.shayanalejandra.nouri.service.client.ClientService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
