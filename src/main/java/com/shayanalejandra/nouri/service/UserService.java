@@ -7,6 +7,7 @@ import com.shayanalejandra.nouri.dto.user.MeResponse;
 import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
+import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.identity.UserRepository;
 
@@ -38,6 +39,17 @@ public class UserService {
         return userRepository.findById(uid)
                 .map(MeResponse::from)
                 .orElseThrow(() -> new NotFoundException("No account for this user yet"));
+    }
+
+    /** Returns the caller's account if it has this role. 403 otherwise (e.g. a client creating food items). */
+    public User requireRole(String uid, User.UserRole role) {
+        User user = userRepository.findById(uid)
+                .orElseThrow(() -> new ForbiddenException("No account for this user yet"));
+
+        if (user.getRole() != role) {
+            throw new ForbiddenException("Only a " + role + " account can do this");
+        }
+        return user;
     }
 
     /** Sign-up roles -> stored roles. A switch so adding a SignupRole without handling it won't compile. */

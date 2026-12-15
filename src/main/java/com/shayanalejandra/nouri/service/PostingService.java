@@ -1,0 +1,214 @@
+package com.shayanalejandra.nouri.service;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+
+import org.springframework.stereotype.Service;
+
+import com.google.cloud.Timestamp;
+import com.shayanalejandra.nouri.dto.posting.PostingRequest;
+import com.shayanalejandra.nouri.dto.posting.PostingResponse;
+import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
+import com.shayanalejandra.nouri.entity.catalogue.Posting;
+import com.shayanalejandra.nouri.entity.restaurant.Branch;
+import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
+import com.shayanalejandra.nouri.exception.ConflictException;
+import com.shayanalejandra.nouri.exception.ForbiddenException;
+import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
+import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
+import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Postings (postings/{id}): a food item offered at a discount at one branch, until expiryDate.
+ * Lifecycle: DRAFT (editable) -> publish -> ACTIVE -> SOLD_OUT / EXPIRED, or CANCELLED by the restaurant.
+ * restaurantId is always the caller's uid, taken from the verified token.
+ * Branches and restaurants have no service yet, so their repositories are used directly here.
+ * Dates: DTOs use java.time.Instant, entities use Firestore's com.google.cloud.Timestamp (see toTimestamp).
+ */
+@Service
+@RequiredArgsConstructor
+public class PostingService {
+
+    private final PostingRepository postingRepository;
+    private final BranchRepository branchRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final FoodItemService foodItemService;
+
+    /**
+     * Creates a DRAFT posting. Clients don't see it until it's published.
+     * Fails if the food item or branch isn't the restaurant's (403/404), the item is archived (409)
+     * or the price isn't lower than the item's regular price (409)
+     */
+    public PostingResponse createPosting(PostingRequest request, String restaurantId) {
+
+        //The food item must be this restaurant's and not archived; the branch must be this restaurant's
+        FoodItem foodItem = foodItemService.getPostableFoodItem(request.foodItemId(), restaurantId);
+        Branch branch = findOwnedBranch(request.branchId(), restaurantId);
+
+        //A posting is a discount, so it must cost less than the item normally does
+        if (request.price() >= foodItem.getRegularPrice()) {
+            throw new ConflictException("The posting price must be lower than the regular price");
+        }
+
+        Posting posting = new Posting();
+        posting.setRestaurantId(restaurantId);
+        posting.setFoodItemId(foodItem.getId());
+        posting.setBranchId(branch.getId());
+        posting.setOriginalPrice(foodItem.getRegularPrice()); //copied, never sent by the client
+        posting.setPrice(request.price());
+        posting.setInventory(request.inventory());
+        posting.setMaxPerOrder(request.maxPerOrder()); //null = no limit
+        posting.setExpiryDate(toTimestamp(request.expiryDate()));
+        posting.setStatus(Posting.PostingStatus.DRAFT);
+
+        return PostingResponse.from(postingRepository.save(posting));
+    }
+
+    /**
+     * Edits a posting. Only DRAFT postings can be edited (409 otherwise):
+     * once published, clients may already have it in their cart.
+     */
+    public PostingResponse updatePosting(String postingId, PostingRequest request, String restaurantId) {
+
+        Posting posting = findOwnedPosting(postingId, restaurantId);
+
+        if (posting.getStatus() != Posting.PostingStatus.DRAFT) {
+            throw new ConflictException("Only draft postings can be edited");
+        }
+
+        //Same checks as create, since the draft may switch to another item or branch
+        FoodItem foodItem = foodItemService.getPostableFoodItem(request.foodItemId(), restaurantId);
+        Branch branch = findOwnedBranch(request.branchId(), restaurantId);
+
+        if (request.price() >= foodItem.getRegularPrice()) {
+            throw new ConflictException("The posting price must be lower than the regular price");
+        }
+
+        posting.setFoodItemId(foodItem.getId());
+        posting.setBranchId(branch.getId());
+        posting.setOriginalPrice(foodItem.getRegularPrice());
+        posting.setPrice(request.price());
+        posting.setInventory(request.inventory());
+        posting.setMaxPerOrder(request.maxPerOrder());
+        posting.setExpiryDate(toTimestamp(request.expiryDate()));
+
+        return PostingResponse.from(postingRepository.save(posting));
+    }
+
+    /**
+     * Publishes a DRAFT posting: copies the food item, branch and restaurant data into it
+     * (Firestore has no joins, so clients search and filter on these copies) and makes it ACTIVE.
+     * Fails if the restaurant isn't approved (403), or the posting isn't a draft, its item was archived
+     * or its expiry date has passed (409)
+     */
+    public PostingResponse publishPosting(String postingId, String restaurantId) {
+
+        Posting posting = findOwnedPosting(postingId, restaurantId);
+
+        if (posting.getStatus() != Posting.PostingStatus.DRAFT) {
+            throw new ConflictException("Only draft postings can be published");
+        }
+
+        Restaurant restaurant = restaurantRepository.findById(restaurantId)
+                .orElseThrow(() -> new NotFoundException("Restaurant not found"));
+
+        if (restaurant.getStatus() != Restaurant.RestaurantStatus.APPROVED) {
+            throw new ForbiddenException("The restaurant must be approved before publishing postings");
+        }
+
+        //Timestamp.compareTo: negative/0 = expiryDate is now or earlier, so the pickup window already ended
+        if (posting.getExpiryDate().compareTo(Timestamp.now()) <= 0) {
+            throw new ConflictException("This posting's expiry date has already passed");
+        }
+
+        //Checked again: the item may have been archived since the draft was saved
+        FoodItem foodItem = foodItemService.getPostableFoodItem(posting.getFoodItemId(), restaurantId);
+        Branch branch = findOwnedBranch(posting.getBranchId(), restaurantId);
+
+        //-- copied at publish --
+        posting.setFoodName(foodItem.getName());
+        posting.setFoodDescription(foodItem.getDescription());
+        posting.setRestaurantName(restaurant.getName());
+        posting.setBranchName(branch.getName());
+        posting.setCategoryId(foodItem.getCategoryId());
+        posting.setTagIds(foodItem.getTagIds());
+        posting.setAllergens(foodItem.getAllergens());
+        posting.setMayContain(foodItem.getMayContain());
+        posting.setImage(foodItem.getImage());
+        posting.setLocation(branch.getLocation());
+
+        posting.setStatus(Posting.PostingStatus.ACTIVE);
+        posting.setPublishedAt(Timestamp.now()); //Timestamp.now(): the current time
+
+        return PostingResponse.from(postingRepository.save(posting));
+    }
+
+    /** Cancels a DRAFT or ACTIVE posting. 409 if it already sold out, expired or was cancelled. */
+    public PostingResponse cancelPosting(String postingId, String restaurantId) {
+
+        Posting posting = findOwnedPosting(postingId, restaurantId);
+
+        if (posting.getStatus() != Posting.PostingStatus.DRAFT
+                && posting.getStatus() != Posting.PostingStatus.ACTIVE) {
+            throw new ConflictException("This posting can no longer be cancelled");
+        }
+
+        posting.setStatus(Posting.PostingStatus.CANCELLED);
+        return PostingResponse.from(postingRepository.save(posting));
+    }
+
+    /** All of the restaurant's postings, in every status. */
+    public List<PostingResponse> getPostingsByResId(String restaurantId) {
+        return postingRepository.findAllByRestaurantId(restaurantId).stream()
+                .map(PostingResponse::from)
+                .toList();
+    }
+
+    /**
+     * What clients see for a branch: ACTIVE postings whose expiry date hasn't passed
+     * (the expiry date is also checked here until the scheduled job that marks postings EXPIRED exists)
+     */
+    public List<PostingResponse> getActivePostingsByBranchId(String branchId) {
+        Timestamp now = Timestamp.now();
+
+        return postingRepository.findAllByBranchIdAndStatus(branchId, Posting.PostingStatus.ACTIVE).stream()
+                .filter(posting -> posting.getExpiryDate().compareTo(now) > 0) //expiry still in the future
+                .map(PostingResponse::from)
+                .toList();
+    }
+
+
+    /** Help function: finds the posting and checks that this restaurant owns it */
+    private Posting findOwnedPosting(String postingId, String restaurantId) {
+        Posting posting = postingRepository.findById(postingId)
+                .orElseThrow(() -> new NotFoundException("Posting not found"));
+
+        if (!Objects.equals(posting.getRestaurantId(), restaurantId)) {
+            throw new ForbiddenException("This posting belongs to another restaurant");
+        }
+        return posting;
+    }
+
+    /** Help function: finds the branch and checks that this restaurant owns it */
+    private Branch findOwnedBranch(String branchId, String restaurantId) {
+        Branch branch = branchRepository.findById(branchId)
+                .orElseThrow(() -> new NotFoundException("Branch not found"));
+
+        if (!Objects.equals(branch.getRestaurantId(), restaurantId)) {
+            throw new ForbiddenException("This branch belongs to another restaurant");
+        }
+        return branch;
+    }
+
+    /**
+     * java.time.Instant (DTO) -> Firestore's Timestamp (entity).
+     * Firestore can't store java.time types, so the entity keeps a Timestamp built from the same seconds + nanoseconds.
+     */
+    private static Timestamp toTimestamp(Instant instant) {
+        return Timestamp.ofTimeSecondsAndNanos(instant.getEpochSecond(), instant.getNano());
+    }
+}

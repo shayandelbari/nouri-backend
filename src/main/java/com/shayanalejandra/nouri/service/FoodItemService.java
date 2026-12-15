@@ -2,166 +2,101 @@ package com.shayanalejandra.nouri.service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Map;
+import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
 import com.shayanalejandra.nouri.dto.foodItem.FoodItemRequest;
 import com.shayanalejandra.nouri.dto.foodItem.FoodItemResponse;
-import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
 import com.shayanalejandra.nouri.entity.catalogue.FoodCategory;
+import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
 import com.shayanalejandra.nouri.entity.catalogue.FoodTag;
+import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
-import com.shayanalejandra.nouri.repository.catalogue.FoodCategoryRepository;
-import com.shayanalejandra.nouri.repository.catalogue.FoodTagRepository;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * A restaurant's menu (foodItems/{id}). restaurantId is always the caller's (user) uid
+ * taken from the verified token, so a restaurant only sees and changes its own items.
+ *
+ * @Service registers this class as a Spring bean. @RequiredArgsConstructor (Lombok) writes the constructor
+ * for the final fields below, and Spring passes in the matching beans (dependency injection).
+ * Category and tag rules (must exist, must be active) live in FoodCategoryService and FoodTagService.
+ */
 @Service
 @RequiredArgsConstructor
 public class FoodItemService {
 
     private final FoodItemRepository foodItemRepository;
-    private final FoodCategoryRepository foodCategoryRepository;
-    private final FoodTagRepository foodTagRepository;
     private final PostingRepository postingRepository;
+    private final FoodCategoryService foodCategoryService;
+    private final FoodTagService foodTagService;
+    private final UserService userService;
 
     /**
-     * Creates a new footItem in firebase using FoodItemRequest
-     * Fails if tags and category don't exist
+     * Creates a new foodItem in firebase using FoodItemRequest
+     * Fails if the caller isn't a restaurant (403), or if the category/tags don't exist (404) or are deactivated (409)
      * Returns newly created FoodItem as a FoodItemResponse (DTO)
      */
     public FoodItemResponse createFoodItem(FoodItemRequest request, String restaurantId) {
 
-        // Check that the category exists
-        FoodCategory category = foodCategoryRepository.findById(request.categoryId())
-                .orElseThrow(() -> new NotFoundException("Food category not found"));
+        //Check if user that sent request is a restaurant
+        userService.requireRole(restaurantId, User.UserRole.RESTAURANT);
 
-        //Retrieve all tags and check that they exist
-        //This is using Java Streams to process the list of tag IDs.
-        //And find its respective values (returns an empty arraylist if it has none)
-        List<FoodTag> tags = getTags(request.tagIds());
+        //Category is required and must be active; tags are optional (empty list if none were sent)
+        FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());
+        List<FoodTag> tags = foodTagService.getActiveTags(request.tagIds());
 
-        // Create the FoodItem entity
         FoodItem foodItem = new FoodItem();
-
-        //Set the restaurant id from the parameters, in our app logic, restaurant id
-        //would be given from logging into the restaurant/branch account.
         foodItem.setRestaurantId(restaurantId);
         foodItem.setName(request.name());
         foodItem.setDescription(request.description());
         foodItem.setRegularPrice(request.regularPrice());
         foodItem.setCategoryId(category.getId());
+        //Only the ids are stored: map(FoodTag::getId) turns each FoodTag into its id
+        foodItem.setTagIds(tags.stream().map(FoodTag::getId).toList());
         foodItem.setImage(request.image());
+        //Allergen lists are optional in the request: null is stored as an empty list
+        foodItem.setAllergens(request.allergens() != null ? request.allergens() : new ArrayList<>());
+        foodItem.setMayContain(request.mayContain() != null ? request.mayContain() : new ArrayList<>());
 
-        foodItem.setAllergens(
-                request.allergens() != null ? request.allergens() : new ArrayList<>()
-        );
-
-        foodItem.setMayContain(
-                request.mayContain() != null ? request.mayContain() : new ArrayList<>()
-        );
-
-        // Store only the IDs of the tags
-        foodItem.setTagIds(
-                tags.stream()
-                        .map(FoodTag::getId)
-                        .toList()
-        );
-
-        // Save the FoodItem
-        FoodItem savedItem = foodItemRepository.save(foodItem);
-
-        // Convert the entity into a response DTO
-        return new FoodItemResponse(
-                savedItem.getId(),
-                savedItem.getRestaurantId(),
-                savedItem.getName(),
-                savedItem.getDescription(),
-                category.getId(),
-                category.getName(),
-                savedItem.getTagIds(),
-                tags.stream().map(FoodTag::getName).toList(),
-                savedItem.getRegularPrice(),
-                savedItem.isArchived(),
-                savedItem.getImage(),
-                savedItem.getAllergens(),
-                savedItem.getMayContain()
-        );
+        //save(): no id yet, so Firestore generates one; it returns the stored document (with id and timestamps)
+        return FoodItemResponse.from(foodItemRepository.save(foodItem), category, tags);
     }
 
-
     /**
-     * Updates an existing foodItem return the updated foodItem as a FoodItemResponse
-     * object (DTO)
-     * Fails if it doesn't exist and the restaurant owning it is not the one updating it
-     * Returns the updated foodItem as a FoodItemResponse
+     * Updates an existing foodItem and returns it as a FoodItemResponse (DTO)
+     * Fails if it doesn't exist (404), belongs to another restaurant (403) or is archived (409)
      */
-    public FoodItemResponse updateFoodItem(
-            String foodItemId,
-            FoodItemRequest request,
-            String restaurantId) {
+    public FoodItemResponse updateFoodItem(String foodItemId, FoodItemRequest request, String restaurantId) {
 
-        //Find the existing FoodItem
-        FoodItem foodItem = foodItemRepository.findById(foodItemId)
-                .orElseThrow(() -> new NotFoundException("Food item not found"));
+        FoodItem foodItem = findOwnedFoodItem(foodItemId, restaurantId);
 
-        //Make sure this restaurant owns the FoodItem
-        if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new ForbiddenException("You cannot update this food item");
+        if (foodItem.isArchived()) {
+            throw new ConflictException("This food item is archived. Unarchive it before editing it.");
         }
 
-        //Validate the category
-        FoodCategory category = foodCategoryRepository.findById(request.categoryId())
-                .orElseThrow(() -> new NotFoundException("Food category not found"));
+        FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());
+        List<FoodTag> tags = foodTagService.getActiveTags(request.tagIds());
 
-        // Validate all tags
-        List<FoodTag> tags = getTags(request.tagIds());
-
-        //Update the existing entity
+        //Same fields as create; restaurantId and archived are never changed here
         foodItem.setName(request.name());
         foodItem.setDescription(request.description());
         foodItem.setRegularPrice(request.regularPrice());
         foodItem.setCategoryId(category.getId());
+        foodItem.setTagIds(tags.stream().map(FoodTag::getId).toList());
         foodItem.setImage(request.image());
+        foodItem.setAllergens(request.allergens() != null ? request.allergens() : new ArrayList<>());
+        foodItem.setMayContain(request.mayContain() != null ? request.mayContain() : new ArrayList<>());
 
-        //Same logic as getting the tags, if they're empty (optional) just return an empty ArrayList
-        foodItem.setAllergens(
-                request.allergens() != null ? request.allergens() : new ArrayList<>()
-        );
-
-        foodItem.setMayContain(
-                request.mayContain() != null ? request.mayContain() : new ArrayList<>()
-        );
-
-        foodItem.setTagIds(
-                tags.stream()
-                        .map(FoodTag::getId)
-                        .toList()
-        );
-
-        FoodItem updatedItem = foodItemRepository.save(foodItem);
-
-        return new FoodItemResponse(
-                updatedItem.getId(),
-                updatedItem.getRestaurantId(),
-                updatedItem.getName(),
-                updatedItem.getDescription(),
-                category.getId(),
-                category.getName(),
-                updatedItem.getTagIds(),
-                tags.stream().map(FoodTag::getName).toList(),
-                updatedItem.getRegularPrice(),
-                updatedItem.isArchived(),
-                updatedItem.getImage(),
-                updatedItem.getAllergens(),
-                updatedItem.getMayContain()
-        );
+        //save(): the item already has an id, so the existing document is replaced
+        return FoodItemResponse.from(foodItemRepository.save(foodItem), category, tags);
     }
 
     /**
@@ -169,177 +104,113 @@ public class FoodItemService {
      * Returns list of foodItemResponses linked to a restaurant id
      */
     public List<FoodItemResponse> getFoodItemsByResId(String restaurantId) {
-
-        List<FoodItem> foodItems =
-                foodItemRepository.findAllByRestaurantId(restaurantId);
-
-        return toFoodItemResponses(foodItems);
-    }
-    public List<FoodItemResponse> getAllFoodItems() {
-        List<FoodItem> foodItems =
-                foodItemRepository.findAll();
-
-        return toFoodItemResponses(foodItems);
+        return toFoodItemResponses(foodItemRepository.findAllByRestaurantId(restaurantId));
     }
 
 
-    //DELETE
-    // Only items that were never posted can be deleted for real (e.g. a typo).
-    // Once a posting points at an item, deleting it would leave that posting pointing at nothing,
-    // so the restaurant has to archive it instead (see updateFoodItemStatus).
+    /**
+     * Can only be deleted if NO postings are related to it and the restaurant the item
+     * belongs to is performing the deletion
+     */
     public void deleteFoodItem(String foodItemId, String restaurantId) {
 
-        // 1. Find the FoodItem
-        FoodItem foodItem = foodItemRepository.findById(foodItemId)
-                .orElseThrow(() -> new NotFoundException("Food item not found"));
+        //404 if it doesn't exist, 403 if it's another restaurant's (the returned item isn't needed)
+        findOwnedFoodItem(foodItemId, restaurantId);
 
-        // 2. Check ownership
-        if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new ForbiddenException("You cannot delete this food item");
-        }
+        //Any posting, in any status, still points at this item (orders, history) -> 409, archive instead
 
-        // 3. Refuse if any posting was made from it -> 409 Conflict
         if (postingRepository.existsByFoodItemId(foodItemId)) {
             throw new ConflictException(
                     "This food item has postings and can't be deleted. Archive it instead.");
         }
 
-        // 4. Never used, safe to delete
         foodItemRepository.deleteById(foodItemId);
     }
 
 
-    //UPDATE STATUS (ARCHIVED) not used in FoodItemRequest, but has a dto of its own
-    public FoodItemResponse updateFoodItemStatus(
-            String foodItemId,
-            boolean archived,
-            String restaurantId) {
+    /**
+     * Archives (archived = true) or unarchives (false) a foodItem. Called by the /archive and /unarchive endpoints.
+     * Archived = hidden from new postings but kept for history. Postings already published keep their own copy.
+     * Fails if it doesn't exist (404), belongs to another restaurant (403),
+     * or when archiving while a DRAFT or ACTIVE posting still uses it (409)
+     */
+    public FoodItemResponse updateFoodItemStatus(String foodItemId, boolean archived, String restaurantId) {
 
+        FoodItem foodItem = findOwnedFoodItem(foodItemId, restaurantId);
+
+        //Can't archive an item that a DRAFT or ACTIVE posting still uses (409 Conflict)
+        if (archived && postingRepository.existsOpenByFoodItemId(foodItemId)) {
+            throw new ConflictException(
+                    "This food item has draft or active postings. Cancel them before archiving it.");
+        }
+
+        foodItem.setArchived(archived);
+
+        //Reuses the list mapper for one item: List.of(...) wraps it, getFirst() takes it back out
+        return toFoodItemResponses(List.of(foodItemRepository.save(foodItem))).getFirst();
+    }
+
+
+    /**
+     * Used by PostingService: the foodItem a restaurant wants to post
+     * Fails if it doesn't exist (404), belongs to another restaurant (403) or is archived (409)
+     */
+    public FoodItem getPostableFoodItem(String foodItemId, String restaurantId) {
+        FoodItem foodItem = findOwnedFoodItem(foodItemId, restaurantId);
+
+        if (foodItem.isArchived()) {
+            throw new ConflictException("This food item is archived and can't be posted.");
+        }
+        return foodItem;
+    }
+
+
+    /**
+     * Help function: finds the foodItem and checks that this restaurant owns it
+     * Objects.equals so an item saved without restaurantId gives 403 instead of a NullPointerException
+     */
+    private FoodItem findOwnedFoodItem(String foodItemId, String restaurantId) {
+        //findById returns an Optional: orElseThrow gives the item, or throws if there's none
         FoodItem foodItem = foodItemRepository.findById(foodItemId)
                 .orElseThrow(() -> new NotFoundException("Food item not found"));
 
-        if (!foodItem.getRestaurantId().equals(restaurantId)) {
-            throw new ForbiddenException("You cannot update this food item");
+        if (!Objects.equals(foodItem.getRestaurantId(), restaurantId)) {
+            throw new ForbiddenException("This food item belongs to another restaurant");
         }
-
-        FoodCategory category = foodCategoryRepository.findById(foodItem.getCategoryId())
-                .orElseThrow(() -> new NotFoundException("Food category not found"));
-
-        List<FoodTag> tags = getTags(foodItem.getTagIds());
-        foodItem.setArchived(archived);
-        foodItemRepository.save(foodItem);
-
-        return new FoodItemResponse(
-                foodItem.getId(),
-                foodItem.getRestaurantId(),
-                foodItem.getName(),
-                foodItem.getDescription(),
-                category.getId(),
-                category.getName(),
-                foodItem.getTagIds(),
-                tags.stream().map(FoodTag::getName).toList(),
-                foodItem.getRegularPrice(),
-                foodItem.isArchived(),
-                foodItem.getImage(),
-                foodItem.getAllergens(),
-                foodItem.getMayContain()
-        );
+        return foodItem;
     }
 
-
     /**
-     * Help function to get all tags fr
-     */
-    private List<FoodTag> getTags(List<String> tagIds) {
-
-        if (tagIds == null || tagIds.isEmpty()){
-            return new ArrayList<>();
-        }
-
-        //If it's not null/empty (as tags are optional) return the tags
-        return tagIds.stream()
-                .map(tagId -> foodTagRepository.findById(tagId)
-                        .orElseThrow(() -> new NotFoundException(
-                                "Food tag not found: " + tagId)))
-                .toList();
-    }
-
-
-    /**
-     * Reusable function to map  all foodItems to a FoodItemResponse list
-     * Fails when categories/tags are not found, uses Maps based on FirebaseRepository function findAllByIds
-     * Returns a list of FoodItemResponses
+     * Reusable function to map all foodItems to a FoodItemResponse list
+     * Loads all categories and tags in two batch calls instead of one call per item
+     * Fails when a category is not found
      */
     private List<FoodItemResponse> toFoodItemResponses(List<FoodItem> foodItems) {
 
-        // Collect all category IDs
-        List<String> categoryIds = foodItems.stream()
-                .map(FoodItem::getCategoryId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        //One Firestore call for every category id (map(FoodItem::getCategoryId) collects them).
+        //The result is a Map: id -> category, so each item can look its category up
+        Map<String, FoodCategory> categories = foodCategoryService.getCategoriesByIds(
+                foodItems.stream().map(FoodItem::getCategoryId).toList());
 
-        // Collect all tag IDs (handles null tag lists)
-        List<String> tagIds = foodItems.stream()
-                .filter(item -> item.getTagIds() != null)
-                .flatMap(item -> item.getTagIds().stream())
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        //flatMap: each item has a LIST of tag ids; flatMap merges all those lists into one stream of ids
+        Map<String, FoodTag> tags = foodTagService.getTagsByIds(
+                foodItems.stream().flatMap(item -> item.getTagIds().stream()).toList());
 
-        // Retrieve all categories and tags in batches
-        Map<String, FoodCategory> categories =
-                foodCategoryRepository.findAllByIds(categoryIds);
-
-        Map<String, FoodTag> tags =
-                foodTagRepository.findAllByIds(tagIds);
-
-        // Convert FoodItems into responses
         return foodItems.stream()
                 .map(foodItem -> {
-
                     FoodCategory category = categories.get(foodItem.getCategoryId());
-
                     if (category == null) {
                         throw new NotFoundException("Food category not found");
                     }
 
-                    List<String> itemTagIds = foodItem.getTagIds() != null
-                            ? foodItem.getTagIds()
-                            : new ArrayList<>();
-
-                    List<String> tagNames = itemTagIds.stream()
-                            .map(tagId -> {
-                                FoodTag tag = tags.get(tagId);
-
-                                if (tag == null) {
-                                    throw new NotFoundException(
-                                            "Food tag not found: " + tagId);
-                                }
-
-                                return tag.getName();
-                            })
+                    //tags::get = tagId -> tags.get(tagId): looks each of this item's tag ids up in the map
+                    List<FoodTag> itemTags = foodItem.getTagIds().stream()
+                            .map(tags::get)
+                            .filter(Objects::nonNull)
                             .toList();
 
-                    return new FoodItemResponse(
-                            foodItem.getId(),
-                            foodItem.getRestaurantId(),
-                            foodItem.getName(),
-                            foodItem.getDescription(),
-                            category.getId(),
-                            category.getName(),
-                            itemTagIds,
-                            tagNames,
-                            foodItem.getRegularPrice(),
-                            foodItem.isArchived(),
-                            foodItem.getImage(),
-                            foodItem.getAllergens(),
-                            foodItem.getMayContain()
-                    );
+                    return FoodItemResponse.from(foodItem, category, itemTags);
                 })
                 .toList();
     }
-
 }
-
-
