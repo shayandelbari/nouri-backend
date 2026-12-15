@@ -33,6 +33,7 @@ public class FavoriteRepository extends FirestoreRepository<Favorite> {
         return findAllWhere("branchId", branchId);
     }
 
+    /** Help function: one whereEqualTo query, documents -> toObject(Favorite.class) -> List (same pattern as FoodItemRepository) */
     private List<Favorite> findAllWhere(String field, String value) {
         return await(collection.whereEqualTo(field, value).get()).getDocuments().stream()
                 .map(document -> document.toObject(Favorite.class))
