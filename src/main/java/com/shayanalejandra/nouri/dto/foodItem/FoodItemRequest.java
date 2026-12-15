@@ -22,12 +22,13 @@ public record FoodItemRequest(
 
         @NotNull(message = "price is required")
         @Positive
-        long regularPrice,
+        Long regularPrice,
 
         @NotBlank
         String categoryId,
 
-        @NotEmpty List<@NotBlank String> tagIds,
+        //Tags are optional, nulls are handled in service
+        List<@NotBlank String> tagIds,
 
         Image image,
         List<Allergen> allergens,

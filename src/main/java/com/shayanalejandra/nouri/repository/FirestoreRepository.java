@@ -1,21 +1,12 @@
 package com.shayanalejandra.nouri.repository;
 
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.ExecutionException;
 
 import com.google.api.core.ApiFuture;
 import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.StatusCode;
-import com.google.cloud.firestore.CollectionReference;
-import com.google.cloud.firestore.DocumentReference;
-import com.google.cloud.firestore.DocumentSnapshot;
-import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreException;
+import com.google.cloud.firestore.*;
 import com.shayanalejandra.nouri.entity.BaseEntity;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.FirestoreAccessException;
@@ -139,5 +130,20 @@ public abstract class FirestoreRepository<T extends BaseEntity> {
     public void deleteById(String id){
         //Await already handles any unforeseen errors
         await(collection.document(id).delete());
+    }
+
+    /**
+     * Finds all items of a Document and returns is as a list
+     */
+    public List<T> findAll() {
+        List<T> result = new ArrayList<>();
+        QuerySnapshot snapshots = await(collection.get());
+
+        for (DocumentSnapshot snapshot : snapshots) {
+            if (snapshot.exists()) {
+                result.add(snapshot.toObject(type));
+            }
+        }
+        return result;
     }
 }
