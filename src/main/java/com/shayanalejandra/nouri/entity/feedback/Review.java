@@ -13,7 +13,7 @@ import lombok.*;
 public class Review extends BaseEntity {
     //id = transactionId (one review per transaction)
     private String transactionId;
-    private String clientId;
+    private String clientId; //kept when the client deletes its account (ClientService.deleteClientAccount): show the author as "Deleted user"
     private String restaurantId;
     private String branchId;
     private String label;

@@ -3,12 +3,16 @@ package com.shayanalejandra.nouri.service.identity;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -17,6 +21,7 @@ import com.shayanalejandra.nouri.dto.user.CreateMeRequest;
 import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
+import com.shayanalejandra.nouri.exception.FirestoreAccessException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.identity.UserRepository;
 
@@ -31,6 +36,8 @@ class UserServiceTest {
 
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private FirebaseAuthService firebaseAuthService;
 
     //@InjectMocks builds the real UserService and passes the mocks above into its constructor
     @InjectMocks
@@ -53,5 +60,24 @@ class UserServiceTest {
         when(userRepository.findById(UID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.getMe(UID)).isInstanceOf(NotFoundException.class);
+    }
+
+    // -- deleteAccount --
+
+    @Test
+    void deleteAccount_deletesUserDocument_thenSignInAccount() {
+        userService.deleteAccount(UID);
+
+        InOrder order = inOrder(userRepository, firebaseAuthService);
+        order.verify(userRepository).deleteById(UID);
+        order.verify(firebaseAuthService).deleteUser(UID);
+    }
+
+    @Test
+    void deleteAccount_documentDeleteFails_keepsSignInAccount_soTheUserCanRetry() {
+        doThrow(new FirestoreAccessException("Firestore call failed", null)).when(userRepository).deleteById(UID);
+
+        assertThatThrownBy(() -> userService.deleteAccount(UID)).isInstanceOf(FirestoreAccessException.class);
+        verifyNoInteractions(firebaseAuthService);
     }
 }

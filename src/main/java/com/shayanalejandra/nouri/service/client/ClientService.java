@@ -7,10 +7,15 @@ import org.springframework.stereotype.Service;
 import com.shayanalejandra.nouri.dto.client.ClientRequest;
 import com.shayanalejandra.nouri.dto.client.ClientResponse;
 import com.shayanalejandra.nouri.entity.client.Client;
+import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
+import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.ClientRepository;
+import com.shayanalejandra.nouri.repository.client.FavoriteRepository;
+import com.shayanalejandra.nouri.repository.order.CartRepository;
+import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
@@ -26,6 +31,10 @@ public class ClientService {
 
     private final ClientRepository clientRepository;
     private final UserService userService;
+    //Used by deleteClientAccount only: the open-orders check, and removing the client's cart and favorites
+    private final TransactionRepository transactionRepository;
+    private final CartRepository cartRepository;
+    private final FavoriteRepository favoriteRepository;
 
     /**
      * Creates the caller's profile, once, after POST /api/me with role CLIENT.
@@ -75,6 +84,38 @@ public class ClientService {
         return ClientResponse.from(clientRepository.save(client));
     }
 
+    /**
+     * Deletes the caller's whole client account: carts/{uid}, its favorites, clients/{uid}, users/{uid}
+     * and finally the Firebase Auth account (UserService.deleteAccount).
+     * Kept on purpose: transactions (restaurants' order history and tax records), reviews and reports.
+     * They keep the clientId, which then points to no profile: show their author as "Deleted user".
+     * Fails if the account isn't a client (403) or has an order in progress, PENDING_PAYMENT or PAID (409).
+     * Every step can run again: if one fails halfway, the user can still sign in and call this again to finish.
+     */
+    public void deleteClientAccount(String uid) {
+        //The role is checked here, not with a role annotation (see ClientController.deleteClientAccount): a previous
+        //attempt may have already deleted clients/{uid} or users/{uid} and then failed, and the retry must still be
+        //able to finish. A missing account is fine, another role isn't.
+        userService.findAccount(uid).ifPresent(user -> {
+            if (user.getRole() != User.UserRole.CLIENT) {
+                throw new ForbiddenException("Only a CLIENT account can be deleted here");
+            }
+        });
+
+        //Same check as checkout (TransactionRepository.existsOpenByClientId): no deleting with money or food in flight
+        if (transactionRepository.existsOpenByClientId(uid)) {
+            throw new ConflictException("You have an order in progress. Wait until it is picked up or cancelled.");
+        }
+
+        //Repositories directly: removing everything of the client has no rules of its own,
+        //and CartService/FavoriteService are for clients that still have their profile (@ClientOnly endpoints)
+        cartRepository.deleteById(uid); //carts/{uid}: one cart per client
+        favoriteRepository.deleteAllByClientId(uid);
+        clientRepository.deleteById(uid);
+
+        //Last: users/{uid}, then the sign-in account
+        userService.deleteAccount(uid);
+    }
 
     /** Help function: findById returns an Optional; orElseThrow gives the client or throws 404 */
     private Client findClient(String uid) {
