@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantRequest;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantResponse;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantStatusRequest;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -37,11 +36,10 @@ public class RestaurantService {
 
     /**
      * Creates the caller's restaurant, once, after POST /api/me with role RESTAURANT. It starts PENDING.
-     * Fails if the caller isn't a restaurant account (403), the category isn't active (404/409)
+     * Only called from a @RestaurantOnly endpoint. Fails if the category isn't active (404/409)
      * or the profile already exists (409)
      */
     public RestaurantResponse createRestaurantProfile(String uid, RestaurantRequest request) {
-        userService.requireRole(uid, User.UserRole.RESTAURANT);
         restaurantCategoryService.getActiveCategory(request.categoryId());
 
         Restaurant restaurant = new Restaurant();
@@ -53,7 +51,10 @@ public class RestaurantService {
 
         //create(id, ...) refuses to overwrite -> DocumentAlreadyExistsException -> 409 (same as ClientService)
         try {
-            return RestaurantResponse.from(restaurantRepository.create(uid, restaurant));
+            Restaurant saved = restaurantRepository.create(uid, restaurant);
+            //users/{uid}.profileComplete = true: from now on @RestaurantOnly endpoints let this account in
+            userService.markProfileComplete(uid);
+            return RestaurantResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("A restaurant profile already exists for this user");
         }
@@ -112,16 +113,14 @@ public class RestaurantService {
     }
 
     /** Admin: every restaurant, in every status (e.g. to find the PENDING ones). */
-    public List<RestaurantResponse> getAllRestaurants(String adminUid) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public List<RestaurantResponse> getAllRestaurants() {
         return restaurantRepository.findAll().stream()
                 .map(RestaurantResponse::from)
                 .toList();
     }
 
     /** Admin: PENDING or SUSPENDED -> APPROVED. 409 from any other status. */
-    public RestaurantResponse approveRestaurant(String adminUid, String restaurantId) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public RestaurantResponse approveRestaurant(String restaurantId) {
         Restaurant restaurant = findRestaurant(restaurantId);
 
         if (restaurant.getStatus() != Restaurant.RestaurantStatus.PENDING
@@ -134,8 +133,7 @@ public class RestaurantService {
     }
 
     /** Admin: PENDING -> REJECTED, with the reason. 409 from any other status. */
-    public RestaurantResponse rejectRestaurant(String adminUid, String restaurantId, RestaurantStatusRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public RestaurantResponse rejectRestaurant(String restaurantId, RestaurantStatusRequest request) {
         Restaurant restaurant = findRestaurant(restaurantId);
 
         if (restaurant.getStatus() != Restaurant.RestaurantStatus.PENDING) {
@@ -147,8 +145,7 @@ public class RestaurantService {
     }
 
     /** Admin: APPROVED -> SUSPENDED, with the reason. 409 from any other status. */
-    public RestaurantResponse suspendRestaurant(String adminUid, String restaurantId, RestaurantStatusRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public RestaurantResponse suspendRestaurant(String restaurantId, RestaurantStatusRequest request) {
         Restaurant restaurant = findRestaurant(restaurantId);
 
         if (restaurant.getStatus() != Restaurant.RestaurantStatus.APPROVED) {

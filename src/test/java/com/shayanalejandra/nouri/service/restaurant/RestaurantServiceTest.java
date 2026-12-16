@@ -20,7 +20,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantRequest;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantStatusRequest;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -52,15 +51,14 @@ class RestaurantServiceTest {
     // -- profile --
 
     @Test
-    void createRestaurantProfile_checksRoleOnly_andTwiceIsConflict() {
+    void createRestaurantProfile_twiceIsConflict_andNotMarkedComplete() {
         when(restaurantRepository.create(eq(OWNER), any(Restaurant.class)))
                 .thenThrow(new DocumentAlreadyExistsException("restaurants/restaurant-1 already exists", null));
 
         assertThatThrownBy(() -> restaurantService.createRestaurantProfile(OWNER,
                 new RestaurantRequest("Resto", null, null, "cat-1")))
                 .isInstanceOf(ConflictException.class);
-        verify(userService).requireRole(OWNER, User.UserRole.RESTAURANT);
-        verify(userService, never()).requireProfile(anyString(), any());
+        verify(userService, never()).markProfileComplete(anyString());
     }
 
     @Test
@@ -88,9 +86,8 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(OWNER)).thenReturn(Optional.of(restaurant));
         when(restaurantRepository.save(any(Restaurant.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(restaurantService.approveRestaurant(ADMIN, OWNER).status())
+        assertThat(restaurantService.approveRestaurant(OWNER).status())
                 .isEqualTo(Restaurant.RestaurantStatus.APPROVED);
-        verify(userService).requireRole(ADMIN, User.UserRole.ADMIN);
     }
 
     @Test
@@ -98,7 +95,7 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(OWNER))
                 .thenReturn(Optional.of(restaurant(Restaurant.RestaurantStatus.REJECTED)));
 
-        assertThatThrownBy(() -> restaurantService.approveRestaurant(ADMIN, OWNER))
+        assertThatThrownBy(() -> restaurantService.approveRestaurant(OWNER))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -107,7 +104,7 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(OWNER))
                 .thenReturn(Optional.of(restaurant(Restaurant.RestaurantStatus.APPROVED)));
 
-        assertThatThrownBy(() -> restaurantService.rejectRestaurant(ADMIN, OWNER, new RestaurantStatusRequest("no")))
+        assertThatThrownBy(() -> restaurantService.rejectRestaurant(OWNER, new RestaurantStatusRequest("no")))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -116,7 +113,7 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(OWNER))
                 .thenReturn(Optional.of(restaurant(Restaurant.RestaurantStatus.PENDING)));
 
-        assertThatThrownBy(() -> restaurantService.suspendRestaurant(ADMIN, OWNER, new RestaurantStatusRequest("no")))
+        assertThatThrownBy(() -> restaurantService.suspendRestaurant(OWNER, new RestaurantStatusRequest("no")))
                 .isInstanceOf(ConflictException.class);
     }
 

@@ -2,7 +2,6 @@ package com.shayanalejandra.nouri.service.restaurant;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
@@ -13,8 +12,8 @@ import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.entity.restaurant.SpecialHours;
 import com.shayanalejandra.nouri.entity.restaurant.WorkingHours;
 import com.shayanalejandra.nouri.exception.ConflictException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 
@@ -50,7 +49,7 @@ public class BranchService {
 
     /** Replaces the editable fields of one of the caller's branches. 403 if it's another restaurant's. */
     public BranchResponse updateBranch(String branchId, BranchRequest request, String restaurantId) {
-        Branch branch = findOwnedBranch(branchId, restaurantId);
+        Branch branch = getOwnedBranch(branchId, restaurantId);
         applyRequest(branch, request);
         return BranchResponse.from(branchRepository.save(branch));
     }
@@ -60,7 +59,7 @@ public class BranchService {
      * while it has DRAFT or ACTIVE postings: clients could still order food nobody will hand over
      */
     public BranchResponse setBranchStatus(String branchId, Branch.BranchStatus status, String restaurantId) {
-        Branch branch = findOwnedBranch(branchId, restaurantId);
+        Branch branch = getOwnedBranch(branchId, restaurantId);
 
         if (status != Branch.BranchStatus.OPEN && postingRepository.existsOpenByBranchId(branchId)) {
             throw new ConflictException("Cancel this branch's draft and active postings before closing it");
@@ -93,14 +92,12 @@ public class BranchService {
     }
 
 
-    /** Help function: finds the branch and checks that this restaurant owns it (same as PostingService.findOwnedBranch) */
-    private Branch findOwnedBranch(String branchId, String restaurantId) {
+    /** Finds the branch and checks that this restaurant owns it: 404 if missing, 403 if another restaurant's. Also used by PostingService. */
+    public Branch getOwnedBranch(String branchId, String restaurantId) {
         Branch branch = branchRepository.findById(branchId)
                 .orElseThrow(() -> new NotFoundException("Branch not found"));
 
-        if (!Objects.equals(branch.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This branch belongs to another restaurant");
-        }
+        Ownership.requireRestaurant(branch.getRestaurantId(), restaurantId, "branch");
         return branch;
     }
 

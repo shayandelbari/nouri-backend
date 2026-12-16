@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantRequest;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantResponse;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantStatusRequest;
+import com.shayanalejandra.nouri.security.AdminOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
+import com.shayanalejandra.nouri.security.RestaurantOnboarding;
+import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.restaurant.RestaurantService;
 
 import jakarta.validation.Valid;
@@ -36,24 +38,27 @@ public class RestaurantController {
     private final RestaurantService restaurantService;
 
     /** Owner: 201 Created, as PENDING. 403 if not a RESTAURANT account, 409 if it already exists. */
+    @RestaurantOnboarding
     @PostMapping("/me")
-    public ResponseEntity<RestaurantResponse> createRestaurantProfile(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<RestaurantResponse> createRestaurantProfile(@CurrentUid String uid,
                                                                       @Valid @RequestBody RestaurantRequest request) {
-        RestaurantResponse created = restaurantService.createRestaurantProfile(token.getSubject(), request);
+        RestaurantResponse created = restaurantService.createRestaurantProfile(uid, request);
         return ResponseEntity.created(URI.create("/api/restaurants/me")).body(created);
     }
 
     /** Owner: its profile in any status (shows statusReason if rejected or suspended). */
+    @RestaurantOnboarding
     @GetMapping("/me")
-    public RestaurantResponse getMyRestaurant(@AuthenticationPrincipal Jwt token) {
-        return restaurantService.getMyRestaurant(token.getSubject());
+    public RestaurantResponse getMyRestaurant(@CurrentUid String uid) {
+        return restaurantService.getMyRestaurant(uid);
     }
 
     /** Owner: replaces the editable fields. A REJECTED restaurant goes back to PENDING. */
+    @RestaurantOnly
     @PutMapping("/me")
-    public RestaurantResponse updateMyRestaurant(@AuthenticationPrincipal Jwt token,
+    public RestaurantResponse updateMyRestaurant(@CurrentUid String uid,
                                                  @Valid @RequestBody RestaurantRequest request) {
-        return restaurantService.updateMyRestaurant(token.getSubject(), request);
+        return restaurantService.updateMyRestaurant(uid, request);
     }
 
     /** Clients: APPROVED restaurants. */
@@ -63,9 +68,10 @@ public class RestaurantController {
     }
 
     /** Admin: every restaurant, in every status. */
+    @AdminOnly
     @GetMapping("/all")
-    public List<RestaurantResponse> getAllRestaurants(@AuthenticationPrincipal Jwt token) {
-        return restaurantService.getAllRestaurants(token.getSubject());
+    public List<RestaurantResponse> getAllRestaurants() {
+        return restaurantService.getAllRestaurants();
     }
 
     /** Clients: one APPROVED restaurant (404 otherwise). */
@@ -75,22 +81,25 @@ public class RestaurantController {
     }
 
     /** Admin: PENDING or SUSPENDED -> APPROVED. */
+    @AdminOnly
     @PatchMapping("/{id}/approve")
-    public RestaurantResponse approveRestaurant(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return restaurantService.approveRestaurant(token.getSubject(), id);
+    public RestaurantResponse approveRestaurant(@PathVariable String id) {
+        return restaurantService.approveRestaurant(id);
     }
 
     /** Admin: PENDING -> REJECTED, with { "reason": ... }. */
+    @AdminOnly
     @PatchMapping("/{id}/reject")
-    public RestaurantResponse rejectRestaurant(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public RestaurantResponse rejectRestaurant(@PathVariable String id,
                                                @Valid @RequestBody RestaurantStatusRequest request) {
-        return restaurantService.rejectRestaurant(token.getSubject(), id, request);
+        return restaurantService.rejectRestaurant(id, request);
     }
 
     /** Admin: APPROVED -> SUSPENDED, with { "reason": ... }. */
+    @AdminOnly
     @PatchMapping("/{id}/suspend")
-    public RestaurantResponse suspendRestaurant(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public RestaurantResponse suspendRestaurant(@PathVariable String id,
                                                 @Valid @RequestBody RestaurantStatusRequest request) {
-        return restaurantService.suspendRestaurant(token.getSubject(), id, request);
+        return restaurantService.suspendRestaurant(id, request);
     }
 }
