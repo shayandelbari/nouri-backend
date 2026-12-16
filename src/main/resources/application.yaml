@@ -19,3 +19,16 @@ firebase:
   credentials-path: ${FIREBASE_CREDENTIALS_PATH:secrets/firebase-service-account.json}
   # Pings Firestore once at startup so a bad key fails fast with a clear log line.
   startup-check: true
+
+stripe:
+  # Secrets: never write them here. Set the env vars (Stripe dashboard > Developers > API keys / Webhooks).
+  # Use test-mode keys (sk_test_...) while developing. "stripe listen" prints a whsec_ for local webhooks.
+  secret-key: ${STRIPE_SECRET_KEY:}
+  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+  currency: cad
+
+orders:
+  # An unpaid order (PENDING_PAYMENT) keeps its stock this long, then OrderScheduler cancels it.
+  payment-timeout: 15m
+  # How often OrderScheduler runs (unpaid timeouts, no-shows, refund retries).
+  job-interval: 1m

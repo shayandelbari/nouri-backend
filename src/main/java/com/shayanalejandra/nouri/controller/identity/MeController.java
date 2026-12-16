@@ -1,4 +1,4 @@
-package com.shayanalejandra.nouri.controller;
+package com.shayanalejandra.nouri.controller.identity;
 
 import java.net.URI;
 
@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.user.CreateMeRequest;
 import com.shayanalejandra.nouri.dto.user.MeResponse;
-import com.shayanalejandra.nouri.service.UserService;
+import com.shayanalejandra.nouri.service.identity.UserService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

@@ -1,0 +1,57 @@
+package com.shayanalejandra.nouri.service.identity;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.shayanalejandra.nouri.dto.user.CreateMeRequest;
+import com.shayanalejandra.nouri.entity.identity.User;
+import com.shayanalejandra.nouri.exception.ConflictException;
+import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
+import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.repository.identity.UserRepository;
+
+/**
+ * Unit tests for UserService: the repositories are Mockito mocks, so nothing touches Firestore.
+ * when(...).thenReturn(...) decides what a repository "finds"; verify(...) checks what the service called.
+ */
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+
+    private static final String UID = "uid-1";
+
+    @Mock
+    private UserRepository userRepository;
+
+    //@InjectMocks builds the real UserService and passes the mocks above into its constructor
+    @InjectMocks
+    private UserService userService;
+
+    // -- createMe / getMe --
+
+    @Test
+    void createMe_secondAccountForSameUid_isConflict() {
+        when(userRepository.create(eq(UID), any(User.class)))
+                .thenThrow(new DocumentAlreadyExistsException("users/uid-1 already exists", null));
+
+        assertThatThrownBy(() -> userService.createMe(UID, "a@b.com",
+                new CreateMeRequest(CreateMeRequest.SignupRole.CLIENT)))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void getMe_noAccount_isNotFound() {
+        when(userRepository.findById(UID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.getMe(UID)).isInstanceOf(NotFoundException.class);
+    }
+}

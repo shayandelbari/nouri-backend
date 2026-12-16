@@ -14,6 +14,7 @@ public record MeResponse(
         String email,
         User.UserRole role,
         User.AccountStatus status,
+        boolean profileComplete, //false = send the user to the profile form (onboarding)
         Instant createdAt) {
 
     public static MeResponse from(User user) {
@@ -22,6 +23,7 @@ public record MeResponse(
                 user.getEmail(),
                 user.getRole(),
                 user.getStatus(),
+                user.isProfileComplete(),
                 toInstant(user.getCreatedAt()));
     }
 
