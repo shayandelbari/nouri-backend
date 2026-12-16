@@ -68,6 +68,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    public ProblemDetail handleBadRequest(BadRequestException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    /** Stripe trouble: log the details for us, send the client a generic message (same as handleFirestore). */
+    @ExceptionHandler(PaymentProviderException.class)
+    public ProblemDetail handlePaymentProvider(PaymentProviderException e) {
+        log.error("Stripe error: {}", e.getMessage(), e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The payment service is not available right now. Please try again.");
+    }
+
     /** Database trouble: log the details for us, send the client a generic message. */
     @ExceptionHandler(FirestoreAccessException.class)
     public ProblemDetail handleFirestore(FirestoreAccessException e) {

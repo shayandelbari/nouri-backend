@@ -2,6 +2,7 @@ package com.shayanalejandra.nouri.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -22,6 +23,9 @@ import com.shayanalejandra.nouri.security.UserRoleConverter;
  * Roles: UserRoleConverter turns users/{uid} into ROLE_ADMIN / ROLE_RESTAURANT / ROLE_CLIENT (+ PROFILE_COMPLETE
  * once onboarding is done), and @EnableMethodSecurity makes the role annotations in security/ (@PreAuthorize) work
  * on controller methods. A wrong role -> AccessDeniedException -> 403 in GlobalExceptionHandler.
+ *
+ * One exception: the Stripe webhook has no Firebase token (Stripe signs it instead), so it's permitAll
+ * and has no role annotation; StripeWebhookService checks the signature before reading anything.
  */
 @Configuration
 @EnableWebSecurity
@@ -38,6 +42,9 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Stripe can't send a Firebase token: the webhook proves itself with Stripe's signature
+                        // instead, checked in PaymentService.parseWebhookEvent. Must come before /api/**.
+                        .requestMatchers(HttpMethod.POST, "/api/payments/stripe/webhook").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 // Turns "Authorization: Bearer ..." into a verified Jwt (or answers 401),
