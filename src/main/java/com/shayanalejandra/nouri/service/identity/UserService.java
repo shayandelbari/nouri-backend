@@ -83,6 +83,16 @@ public class UserService {
         return user;
     }
 
+    /**
+     * Records that the caller finished onboarding (users/{uid}.profileComplete = true).
+     * Called by ClientService/RestaurantService right after the profile document is created.
+     * From the next request on, UserRoleConverter gives the caller PROFILE_COMPLETE, which
+     * @ClientOnly / @RestaurantOnly endpoints require.
+     */
+    public void markProfileComplete(String uid) {
+        userRepository.markProfileComplete(uid);
+    }
+
     /** Sign-up roles -> stored roles. A switch so adding a SignupRole without handling it won't compile. */
     private static User.UserRole toUserRole(CreateMeRequest.SignupRole role) {
         return switch (role) {

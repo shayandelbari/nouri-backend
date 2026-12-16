@@ -26,6 +26,9 @@ import com.shayanalejandra.nouri.dto.user.MeResponse;
 import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.repository.client.ClientRepository;
+import com.shayanalejandra.nouri.repository.identity.UserRepository;
+import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
 
 /**
@@ -46,11 +49,18 @@ class MeControllerTest {
     private UserService userService;
     @MockitoBean
     private JwtDecoder jwtDecoder;
+    //Also never called (jwt() sets the roles itself), but SecurityConfig's UserRoleConverter needs them to start
+    @MockitoBean
+    private UserRepository userRepository;
+    @MockitoBean
+    private ClientRepository clientRepository;
+    @MockitoBean
+    private RestaurantRepository restaurantRepository;
 
     @Test
     void createMe_is201_usingUidAndEmailFromToken() throws Exception {
         when(userService.createMe(eq(UID), eq(EMAIL), any(CreateMeRequest.class)))
-                .thenReturn(new MeResponse(UID, EMAIL, User.UserRole.CLIENT, User.AccountStatus.ACTIVE, null));
+                .thenReturn(new MeResponse(UID, EMAIL, User.UserRole.CLIENT, User.AccountStatus.ACTIVE, false, null));
 
         mockMvc.perform(post("/api/me").with(jwt().jwt(token -> token.subject(UID).claim("email", EMAIL)))
                         .contentType(MediaType.APPLICATION_JSON)

@@ -13,4 +13,9 @@ public class UserRepository extends FirestoreRepository<User> {
     public UserRepository(Firestore firestore) {
         super(firestore, "users", User.class);
     }
+
+    /** Sets users/{uid}.profileComplete = true, changing only that field. */
+    public void markProfileComplete(String uid) {
+        await(collection.document(uid).update("profileComplete", true));
+    }
 }

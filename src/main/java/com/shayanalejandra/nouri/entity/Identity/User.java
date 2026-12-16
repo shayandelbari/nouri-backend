@@ -20,6 +20,9 @@ public class User extends BaseEntity {
     private UserRole role;
     private AccountStatus status = AccountStatus.ACTIVE;
     private List<String> fcmTokens = new ArrayList<>();
+    //true once the role's profile exists (clients/{uid} or restaurants/{uid}). Set by ClientService/RestaurantService
+    //when the profile is created; UserRoleConverter reads it to decide if the caller has finished onboarding
+    private boolean profileComplete;
 
     public enum UserRole {
         ADMIN,
