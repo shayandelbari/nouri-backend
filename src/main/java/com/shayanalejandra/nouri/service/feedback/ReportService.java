@@ -18,6 +18,7 @@ import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Reports (reports/{id}): a client tells the admins about a problem with a restaurant.
@@ -26,6 +27,7 @@ import lombok.RequiredArgsConstructor;
  * (RestaurantService and TransactionService hold the rules for changing them).
  * Admin methods are only called from @AdminOnly endpoints: Spring Security has already checked the role.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReportService {
@@ -63,7 +65,11 @@ public class ReportService {
         report.setDescription(request.description());
         //status stays OPEN (the entity's default)
 
-        return ReportResponse.from(reportRepository.save(report));
+        Report saved = reportRepository.save(report);
+        //The description is free text from the client: saved on the report, not logged
+        log.info("Report {} ({}) opened by client {} about restaurant {}", saved.getId(), saved.getCategory(),
+                clientId, request.restaurantId());
+        return ReportResponse.from(saved);
     }
 
     /** The caller's own reports, in every status. */
@@ -97,6 +103,8 @@ public class ReportService {
         report.setStatus(status);
         report.setResolvedByUid(adminUid);
         report.setResolutionNote(request.note());
-        return ReportResponse.from(reportRepository.save(report));
+        ReportResponse response = ReportResponse.from(reportRepository.save(report));
+        log.info("Report {} closed as {} by admin {}", reportId, status, adminUid);
+        return response;
     }
 }

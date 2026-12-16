@@ -19,12 +19,14 @@ import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Client profiles (clients/{uid}). The document id is the caller's uid, the same id as users/{uid},
  * so each CLIENT account has at most one profile and finding it is a direct findById(uid).
  * The uid always comes from the verified token, never from the request body.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ClientService {
@@ -57,6 +59,8 @@ public class ClientService {
             Client saved = clientRepository.create(uid, client);
             //users/{uid}.profileComplete = true: from now on @ClientOnly endpoints let this account in
             userService.markProfileComplete(uid);
+            //Only the uid: name, phone, dob and location are personal data
+            log.info("Client profile {} created", uid);
             return ClientResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("A client profile already exists for this user");
@@ -112,8 +116,9 @@ public class ClientService {
         cartRepository.deleteById(uid); //carts/{uid}: one cart per client
         favoriteRepository.deleteAllByClientId(uid);
         clientRepository.deleteById(uid);
+        log.info("Client {} data deleted (cart, favorites, profile)", uid);
 
-        //Last: users/{uid}, then the sign-in account
+        //Last: users/{uid}, then the sign-in account (logs "Account ... deleted" when done)
         userService.deleteAccount(uid);
     }
 

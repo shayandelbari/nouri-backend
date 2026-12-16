@@ -17,6 +17,7 @@ import com.shayanalejandra.nouri.repository.feedback.ReviewRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Reviews (reviews/{transactionId}): a client rates an order it picked up, once per transaction.
@@ -25,6 +26,7 @@ import lombok.RequiredArgsConstructor;
  * (TransactionService holds the rules for changing them).
  * A restaurant's document id is its owner's uid, so "this restaurant's review" = review.restaurantId equals the caller's uid.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReviewService {
@@ -59,7 +61,10 @@ public class ReviewService {
 
         //create() refuses to overwrite an existing document -> DocumentAlreadyExistsException -> 409
         try {
-            return ReviewResponse.from(reviewRepository.create(transaction.getId(), review));
+            ReviewResponse created = ReviewResponse.from(reviewRepository.create(transaction.getId(), review));
+            log.info("Review {} ({}/5) left by client {} for restaurant {}", transaction.getId(), request.score(),
+                    clientId, transaction.getRestaurantId());
+            return created;
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("This order has already been reviewed");
         }
@@ -86,7 +91,9 @@ public class ReviewService {
     public ReviewResponse setReviewStatus(String reviewId, Review.ReviewStatus status) {
         Review review = findReview(reviewId);
         review.setStatus(status);
-        return ReviewResponse.from(reviewRepository.save(review));
+        ReviewResponse response = ReviewResponse.from(reviewRepository.save(review));
+        log.info("Review {} set to {} by an admin", reviewId, status);
+        return response;
     }
 
 

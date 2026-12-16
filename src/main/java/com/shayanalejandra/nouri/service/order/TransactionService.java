@@ -124,6 +124,8 @@ public class TransactionService {
                 current.setStripePaymentIntentId(paymentIntentId);
                 return transactionRepository.save(tx, current);
             });
+            //Only the PaymentIntent id: the clientSecret lets anyone pay, so it's never logged
+            log.info("Order {} payment started (Stripe payment {})", transactionId, paymentIntentId);
         }
 
         return new PaymentResponse(transactionId, paymentIntent.getClientSecret(),
@@ -150,6 +152,7 @@ public class TransactionService {
         Transaction cancelled = cancelWithStockBack(transactionId,
                 current -> requireClientCanCancel(current, clientId),
                 "Cancelled by the client before payment");
+        log.info("Order {} cancelled by client {}", transactionId, clientId);
         return TransactionResponse.from(cancelled, true);
     }
 
@@ -170,7 +173,10 @@ public class TransactionService {
 
         transaction.setStatus(TransactionStatus.PICKED_UP);
         transaction.setPickedUpAt(Timestamp.now());
-        return TransactionResponse.from(transactionRepository.save(transaction), false);
+        TransactionResponse response = TransactionResponse.from(transactionRepository.save(transaction), false);
+        //Never log the pickup code itself: it's what proves the client is the one picking up
+        log.info("Order {} picked up (restaurant {})", transactionId, restaurantId);
+        return response;
     }
 
     /**
@@ -183,6 +189,7 @@ public class TransactionService {
     public TransactionResponse cancelByRestaurant(String transactionId, CancelRequest request, String restaurantId) {
         Transaction transaction = findTransaction(transactionId);
         requireRestaurantCanCancel(transaction, restaurantId);
+        TransactionStatus previous = transaction.getStatus(); //for the log line: PENDING_PAYMENT or PAID
 
         if (transaction.getStatus() == TransactionStatus.PENDING_PAYMENT
                 && transaction.getStripePaymentIntentId() != null) {
@@ -192,6 +199,8 @@ public class TransactionService {
         Transaction cancelled = cancelWithStockBack(transactionId,
                 current -> requireRestaurantCanCancel(current, restaurantId),
                 "Cancelled by the restaurant: " + request.reason());
+        //The reason is free text typed by the restaurant, so it stays out of the logs (it's saved on the order)
+        log.info("Order {} cancelled by restaurant {} (was {})", transactionId, restaurantId, previous);
 
         //paidAt is only set by markPaid, so it tells whether there is money to give back
         if (cancelled.getPaidAt() != null) {
@@ -238,6 +247,10 @@ public class TransactionService {
             return transaction;
         });
 
+        if (updated != null && updated.getStatus() == TransactionStatus.PAID) {
+            log.info("Order {} paid (Stripe payment {})", transactionId, paymentIntentId);
+        }
+
         //Paid after it was cancelled: the client gets the money back
         if (updated != null && updated.getStatus() == TransactionStatus.CANCELLED) {
             log.warn("Order {} was paid after it was cancelled: refunding it", transactionId);
@@ -272,6 +285,7 @@ public class TransactionService {
                 cancelWithStockBack(transaction.getId(),
                         current -> requireStatus(current, TransactionStatus.PENDING_PAYMENT, "No longer unpaid"),
                         "Not paid within " + orderProperties.paymentTimeout().toMinutes() + " minutes");
+                log.info("Order {} cancelled: not paid in time", transaction.getId());
                 cancelled++;
             } catch (RuntimeException e) {
                 log.error("Could not expire unpaid order {}", transaction.getId(), e);
@@ -301,6 +315,7 @@ public class TransactionService {
                     current.setStatus(TransactionStatus.NO_SHOW);
                     return transactionRepository.save(tx, current);
                 });
+                log.info("Order {} marked as no-show", transaction.getId());
                 marked++;
             } catch (RuntimeException e) {
                 log.error("Could not mark order {} as no-show", transaction.getId(), e);
@@ -380,7 +395,9 @@ public class TransactionService {
         paymentService.refund(transaction.getStripePaymentIntentId(), transaction.getTotal(),
                 "cancel-" + transaction.getId());
         transaction.setRefundedAmount(transaction.getTotal());
-        return transactionRepository.save(transaction);
+        Transaction saved = transactionRepository.save(transaction);
+        log.info("Order {} refunded ({} cents)", transaction.getId(), transaction.getTotal());
+        return saved;
     }
 
     /** Help function: a client can only cancel its own order while it's unpaid (403 / 409) */

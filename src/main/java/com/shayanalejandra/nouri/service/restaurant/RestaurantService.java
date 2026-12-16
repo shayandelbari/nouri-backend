@@ -18,6 +18,7 @@ import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Restaurant profiles (restaurants/{uid}). The document id is the owner's uid, the same id as users/{uid}
@@ -25,6 +26,7 @@ import lombok.RequiredArgsConstructor;
  * Lifecycle, decided by admins: PENDING -> APPROVED or REJECTED; APPROVED -> SUSPENDED -> APPROVED again.
  * Only APPROVED restaurants are shown to clients and can publish postings (PostingService.publishPosting).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RestaurantService {
@@ -54,6 +56,7 @@ public class RestaurantService {
             Restaurant saved = restaurantRepository.create(uid, restaurant);
             //users/{uid}.profileComplete = true: from now on @RestaurantOnly endpoints let this account in
             userService.markProfileComplete(uid);
+            log.info("Restaurant {} created, waiting for approval", uid);
             return RestaurantResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("A restaurant profile already exists for this user");
@@ -127,9 +130,12 @@ public class RestaurantService {
                 && restaurant.getStatus() != Restaurant.RestaurantStatus.SUSPENDED) {
             throw new ConflictException("Only pending or suspended restaurants can be approved");
         }
+        Restaurant.RestaurantStatus previous = restaurant.getStatus();
         restaurant.setStatus(Restaurant.RestaurantStatus.APPROVED);
         restaurant.setStatusReason(null);
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        RestaurantResponse response = RestaurantResponse.from(restaurantRepository.save(restaurant));
+        log.info("Restaurant {} approved (was {})", restaurantId, previous);
+        return response;
     }
 
     /** Admin: PENDING -> REJECTED, with the reason. 409 from any other status. */
@@ -141,7 +147,10 @@ public class RestaurantService {
         }
         restaurant.setStatus(Restaurant.RestaurantStatus.REJECTED);
         restaurant.setStatusReason(request.reason());
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        //The reason is free text: it's saved on the restaurant, not logged
+        RestaurantResponse response = RestaurantResponse.from(restaurantRepository.save(restaurant));
+        log.info("Restaurant {} rejected", restaurantId);
+        return response;
     }
 
     /** Admin: APPROVED -> SUSPENDED, with the reason. 409 from any other status. */
@@ -153,7 +162,9 @@ public class RestaurantService {
         }
         restaurant.setStatus(Restaurant.RestaurantStatus.SUSPENDED);
         restaurant.setStatusReason(request.reason());
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        RestaurantResponse response = RestaurantResponse.from(restaurantRepository.save(restaurant));
+        log.info("Restaurant {} suspended", restaurantId);
+        return response;
     }
 
     /** Used by BranchService: the caller's restaurant or 404 (also covers "not a restaurant account"). */

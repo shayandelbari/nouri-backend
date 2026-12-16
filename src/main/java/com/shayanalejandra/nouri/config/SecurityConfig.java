@@ -8,6 +8,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 import com.shayanalejandra.nouri.repository.client.ClientRepository;
 import com.shayanalejandra.nouri.repository.identity.UserRepository;
@@ -50,7 +51,11 @@ public class SecurityConfig {
                 // Turns "Authorization: Bearer ..." into a verified Jwt (or answers 401),
                 // then UserRoleConverter adds the caller's role from Firestore.
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt
-                        .jwtAuthenticationConverter(new UserRoleConverter(userRepository, clientRepository, restaurantRepository))));
+                        .jwtAuthenticationConverter(new UserRoleConverter(userRepository, clientRepository, restaurantRepository))))
+                // One log line per request (RequestLoggingFilter). Placed right after SecurityContextHolderFilter so it
+                // wraps the token check: 401s are logged too, and the caller's uid is still known when the request ends.
+                // Only logs: it doesn't change what is allowed.
+                .addFilterAfter(new RequestLoggingFilter(), SecurityContextHolderFilter.class);
         return http.build();
     }
 }
