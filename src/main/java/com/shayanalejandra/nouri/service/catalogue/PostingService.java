@@ -2,7 +2,6 @@ package com.shayanalejandra.nouri.service.catalogue;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
@@ -16,8 +15,9 @@ import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.security.Ownership;
+import com.shayanalejandra.nouri.service.restaurant.BranchService;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
-import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -26,8 +26,8 @@ import lombok.RequiredArgsConstructor;
  * Postings (postings/{id}): a food item offered at a discount at one branch, until expiryDate.
  * Lifecycle: DRAFT (editable) -> publish -> ACTIVE -> SOLD_OUT / EXPIRED, or CANCELLED by the restaurant.
  * restaurantId is always the caller's uid, taken from the verified token.
- * Branches and restaurants are only read here, so their repositories are used directly
- * (BranchService and RestaurantService hold the rules for changing them).
+ * Branch ownership comes from BranchService.getOwnedBranch; restaurants are only read here,
+ * so their repository is used directly (RestaurantService holds the rules for changing them).
  * Dates: DTOs use java.time.Instant, entities use Firestore's com.google.cloud.Timestamp (see toTimestamp).
  */
 @Service
@@ -35,9 +35,9 @@ import lombok.RequiredArgsConstructor;
 public class PostingService {
 
     private final PostingRepository postingRepository;
-    private final BranchRepository branchRepository;
     private final RestaurantRepository restaurantRepository;
     private final FoodItemService foodItemService;
+    private final BranchService branchService;
 
     /**
      * Creates a DRAFT posting. Clients don't see it until it's published.
@@ -48,7 +48,7 @@ public class PostingService {
 
         //The food item must be this restaurant's and not archived; the branch must be this restaurant's
         FoodItem foodItem = foodItemService.getPostableFoodItem(request.foodItemId(), restaurantId);
-        Branch branch = findOwnedBranch(request.branchId(), restaurantId);
+        Branch branch = branchService.getOwnedBranch(request.branchId(), restaurantId);
 
         //A posting is a discount, so it must cost less than the item normally does
         if (request.price() >= foodItem.getRegularPrice()) {
@@ -83,7 +83,7 @@ public class PostingService {
 
         //Same checks as create, since the draft may switch to another item or branch
         FoodItem foodItem = foodItemService.getPostableFoodItem(request.foodItemId(), restaurantId);
-        Branch branch = findOwnedBranch(request.branchId(), restaurantId);
+        Branch branch = branchService.getOwnedBranch(request.branchId(), restaurantId);
 
         if (request.price() >= foodItem.getRegularPrice()) {
             throw new ConflictException("The posting price must be lower than the regular price");
@@ -128,7 +128,7 @@ public class PostingService {
 
         //Checked again: the item may have been archived since the draft was saved
         FoodItem foodItem = foodItemService.getPostableFoodItem(posting.getFoodItemId(), restaurantId);
-        Branch branch = findOwnedBranch(posting.getBranchId(), restaurantId);
+        Branch branch = branchService.getOwnedBranch(posting.getBranchId(), restaurantId);
 
         //Clients can't pick up food at a paused or closed branch
         if (branch.getStatus() != Branch.BranchStatus.OPEN) {
@@ -193,21 +193,8 @@ public class PostingService {
         Posting posting = postingRepository.findById(postingId)
                 .orElseThrow(() -> new NotFoundException("Posting not found"));
 
-        if (!Objects.equals(posting.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This posting belongs to another restaurant");
-        }
+        Ownership.requireRestaurant(posting.getRestaurantId(), restaurantId, "posting");
         return posting;
-    }
-
-    /** Help function: finds the branch and checks that this restaurant owns it */
-    private Branch findOwnedBranch(String branchId, String restaurantId) {
-        Branch branch = branchRepository.findById(branchId)
-                .orElseThrow(() -> new NotFoundException("Branch not found"));
-
-        if (!Objects.equals(branch.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This branch belongs to another restaurant");
-        }
-        return branch;
     }
 
     /**

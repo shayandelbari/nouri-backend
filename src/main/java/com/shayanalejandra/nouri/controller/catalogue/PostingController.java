@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.posting.PostingRequest;
 import com.shayanalejandra.nouri.dto.posting.PostingResponse;
+import com.shayanalejandra.nouri.security.CurrentUid;
+import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.catalogue.PostingService;
 
 import jakarta.validation.Valid;
@@ -35,9 +35,10 @@ public class PostingController {
     private final PostingService postingService;
 
     /** Restaurant: all of its postings. */
+    @RestaurantOnly
     @GetMapping
-    public List<PostingResponse> getMyPostings(@AuthenticationPrincipal Jwt token) {
-        return postingService.getPostingsByResId(token.getSubject());
+    public List<PostingResponse> getMyPostings(@CurrentUid String uid) {
+        return postingService.getPostingsByResId(uid);
     }
 
     /** Client: a branch's active postings. */
@@ -47,29 +48,33 @@ public class PostingController {
     }
 
     /** 201 Created, as a DRAFT. */
+    @RestaurantOnly
     @PostMapping
-    public ResponseEntity<PostingResponse> createPosting(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<PostingResponse> createPosting(@CurrentUid String uid,
                                                          @Valid @RequestBody PostingRequest request) {
-        PostingResponse created = postingService.createPosting(request, token.getSubject());
+        PostingResponse created = postingService.createPosting(request, uid);
         return ResponseEntity.created(URI.create("/api/postings/" + created.id())).body(created);
     }
 
     /** Only DRAFT postings can be edited (409 otherwise). */
+    @RestaurantOnly
     @PutMapping("/{id}")
-    public PostingResponse updatePosting(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public PostingResponse updatePosting(@CurrentUid String uid, @PathVariable String id,
                                          @Valid @RequestBody PostingRequest request) {
-        return postingService.updatePosting(id, request, token.getSubject());
+        return postingService.updatePosting(id, request, uid);
     }
 
     /** DRAFT -> ACTIVE: copies the food, restaurant and branch data in. 403 if the restaurant isn't approved. */
+    @RestaurantOnly
     @PatchMapping("/{id}/publish")
-    public PostingResponse publishPosting(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return postingService.publishPosting(id, token.getSubject());
+    public PostingResponse publishPosting(@CurrentUid String uid, @PathVariable String id) {
+        return postingService.publishPosting(id, uid);
     }
 
     /** DRAFT or ACTIVE -> CANCELLED. 409 from any other status. */
+    @RestaurantOnly
     @PatchMapping("/{id}/cancel")
-    public PostingResponse cancelPosting(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return postingService.cancelPosting(id, token.getSubject());
+    public PostingResponse cancelPosting(@CurrentUid String uid, @PathVariable String id) {
+        return postingService.cancelPosting(id, uid);
     }
 }

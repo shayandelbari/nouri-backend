@@ -12,13 +12,11 @@ import com.shayanalejandra.nouri.dto.foodItem.FoodItemResponse;
 import com.shayanalejandra.nouri.entity.catalogue.FoodCategory;
 import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
 import com.shayanalejandra.nouri.entity.catalogue.FoodTag;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -38,17 +36,15 @@ public class FoodItemService {
     private final PostingRepository postingRepository;
     private final FoodCategoryService foodCategoryService;
     private final FoodTagService foodTagService;
-    private final UserService userService;
 
     /**
      * Creates a new foodItem in firebase using FoodItemRequest
-     * Fails if the caller isn't a restaurant (403), or if the category/tags don't exist (404) or are deactivated (409)
+     * Fails if the category/tags don't exist (404) or are deactivated (409)
      * Returns newly created FoodItem as a FoodItemResponse (DTO)
      */
     public FoodItemResponse createFoodItem(FoodItemRequest request, String restaurantId) {
 
         //Check if user that sent request is a restaurant
-        userService.requireProfile(restaurantId, User.UserRole.RESTAURANT);
 
         //Category is required and must be active; tags are optional (empty list if none were sent)
         FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());
@@ -175,9 +171,7 @@ public class FoodItemService {
         FoodItem foodItem = foodItemRepository.findById(foodItemId)
                 .orElseThrow(() -> new NotFoundException("Food item not found"));
 
-        if (!Objects.equals(foodItem.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This food item belongs to another restaurant");
-        }
+        Ownership.requireRestaurant(foodItem.getRestaurantId(), restaurantId, "food item");
         return foodItem;
     }
 
