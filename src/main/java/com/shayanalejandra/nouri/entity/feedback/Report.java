@@ -11,7 +11,7 @@ import lombok.*;
 @ToString(callSuper = true)
 @IgnoreExtraProperties
 public class Report extends BaseEntity {
-    private String clientId;
+    private String clientId; //kept when the client deletes its account (ClientService.deleteClientAccount): show the author as "Deleted user"
     private String restaurantId;
     private String transactionId;
     private ReportTypes category;

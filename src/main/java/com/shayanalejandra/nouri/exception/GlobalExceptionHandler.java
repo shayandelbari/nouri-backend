@@ -73,6 +73,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
+    /** Firebase Auth trouble: log the details for us, send the client a generic message (same as handlePaymentProvider). */
+    @ExceptionHandler(AuthProviderException.class)
+    public ProblemDetail handleAuthProvider(AuthProviderException e) {
+        log.error("Firebase Auth error: {}", e.getMessage(), e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The sign-in service is not available right now. Please try again.");
+    }
+
     /** Stripe trouble: log the details for us, send the client a generic message (same as handleFirestore). */
     @ExceptionHandler(PaymentProviderException.class)
     public ProblemDetail handlePaymentProvider(PaymentProviderException e) {

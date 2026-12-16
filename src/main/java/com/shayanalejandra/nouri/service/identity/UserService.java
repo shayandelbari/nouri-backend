@@ -1,5 +1,7 @@
 package com.shayanalejandra.nouri.service.identity;
 
+import java.util.Optional;
+
 import org.springframework.stereotype.Service;
 
 import com.shayanalejandra.nouri.dto.user.CreateMeRequest;
@@ -23,6 +25,8 @@ import lombok.RequiredArgsConstructor;
 public class UserService {
 
     private final UserRepository userRepository;
+    //Deletes the sign-in account when the account is deleted (deleteAccount)
+    private final FirebaseAuthService firebaseAuthService;
 
     /** Creates the caller's account with the role they picked at sign-up. One per uid. */
     public MeResponse createMe(String uid, String email, CreateMeRequest request) {
@@ -40,6 +44,25 @@ public class UserService {
         return userRepository.findById(uid)
                 .map(MeResponse::from)
                 .orElseThrow(() -> new NotFoundException("No account for this user yet"));
+    }
+
+    /**
+     * The caller's account, or empty if users/{uid} doesn't exist. Unlike getMe, a missing account isn't an error:
+     * account deletion uses it so a retry still works after a previous attempt already removed users/{uid}.
+     */
+    public Optional<User> findAccount(String uid) {
+        return userRepository.findById(uid);
+    }
+
+    /**
+     * Deletes users/{uid}, then the Firebase Auth account (FirebaseAuthService.deleteUser), in that order.
+     * Called last by the profile's own deletion (ClientService.deleteClientAccount), after that role's data is gone.
+     * Auth goes last on purpose: if anything before it fails, the user can still sign in and retry.
+     * Deleting a document that's already gone does nothing, so a retry can safely run this again.
+     */
+    public void deleteAccount(String uid) {
+        userRepository.deleteById(uid);
+        firebaseAuthService.deleteUser(uid);
     }
 
     /**
