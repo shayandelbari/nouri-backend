@@ -24,7 +24,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Reports (reports/{id}): a client tells the admins about a problem with a restaurant.
  * Lifecycle: OPEN -> RESOLVED or DISMISSED by an admin, who leaves a note.
- * Restaurants and transactions have no service yet, so their repositories are used directly here.
+ * Restaurants and transactions are only read here, so their repositories are used directly
+ * (RestaurantService and TransactionService hold the rules for changing them).
  * Admin methods start with userService.requireRole(adminUid, ADMIN): 403 for any other role.
  */
 @Service

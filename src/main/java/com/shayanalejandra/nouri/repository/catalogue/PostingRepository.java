@@ -39,6 +39,16 @@ public class PostingRepository extends FirestoreRepository<Posting> {
                 .limit(1).get()).isEmpty();
     }
 
+    /**
+     * True if a DRAFT or ACTIVE posting is at this branch. Used before closing a branch
+     * (same query as existsOpenByFoodItemId, on branchId).
+     */
+    public boolean existsOpenByBranchId(String branchId) {
+        return !await(collection.whereEqualTo("branchId", branchId)
+                .whereIn("status", List.of(Posting.PostingStatus.DRAFT.name(), Posting.PostingStatus.ACTIVE.name()))
+                .limit(1).get()).isEmpty();
+    }
+
     /** Find all of a restaurant's postings, in every status. */
     public List<Posting> findAllByRestaurantId(String restaurantId) {
         //Documents -> stream -> toObject(Posting.class) on each -> drop nulls -> List

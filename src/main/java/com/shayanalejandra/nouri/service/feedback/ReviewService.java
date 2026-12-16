@@ -24,7 +24,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Reviews (reviews/{transactionId}): a client rates an order it picked up, once per transaction.
  * The restaurant can reply; an admin can hide a review (HIDDEN) or show it again (VISIBLE).
- * Transactions have no service yet, so TransactionRepository is used directly here.
+ * Transactions are only read here, so TransactionRepository is used directly
+ * (TransactionService holds the rules for changing them).
  * A restaurant's document id is its owner's uid, so "this restaurant's review" = review.restaurantId equals the caller's uid.
  */
 @Service

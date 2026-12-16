@@ -26,7 +26,8 @@ import lombok.RequiredArgsConstructor;
  * Postings (postings/{id}): a food item offered at a discount at one branch, until expiryDate.
  * Lifecycle: DRAFT (editable) -> publish -> ACTIVE -> SOLD_OUT / EXPIRED, or CANCELLED by the restaurant.
  * restaurantId is always the caller's uid, taken from the verified token.
- * Branches and restaurants have no service yet, so their repositories are used directly here.
+ * Branches and restaurants are only read here, so their repositories are used directly
+ * (BranchService and RestaurantService hold the rules for changing them).
  * Dates: DTOs use java.time.Instant, entities use Firestore's com.google.cloud.Timestamp (see toTimestamp).
  */
 @Service
@@ -102,8 +103,8 @@ public class PostingService {
     /**
      * Publishes a DRAFT posting: copies the food item, branch and restaurant data into it
      * (Firestore has no joins, so clients search and filter on these copies) and makes it ACTIVE.
-     * Fails if the restaurant isn't approved (403), or the posting isn't a draft, its item was archived
-     * or its expiry date has passed (409)
+     * Fails if the restaurant isn't approved (403), or the posting isn't a draft, its item was archived,
+     * its branch isn't OPEN or its expiry date has passed (409)
      */
     public PostingResponse publishPosting(String postingId, String restaurantId) {
 
@@ -128,6 +129,11 @@ public class PostingService {
         //Checked again: the item may have been archived since the draft was saved
         FoodItem foodItem = foodItemService.getPostableFoodItem(posting.getFoodItemId(), restaurantId);
         Branch branch = findOwnedBranch(posting.getBranchId(), restaurantId);
+
+        //Clients can't pick up food at a paused or closed branch
+        if (branch.getStatus() != Branch.BranchStatus.OPEN) {
+            throw new ConflictException("The branch must be open to publish postings");
+        }
 
         //-- copied at publish --
         posting.setFoodName(foodItem.getName());
