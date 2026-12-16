@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -25,11 +24,9 @@ import com.google.cloud.Timestamp;
 import com.shayanalejandra.nouri.dto.cart.CartItemRequest;
 import com.shayanalejandra.nouri.dto.cart.CartResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.order.Cart;
 import com.shayanalejandra.nouri.entity.order.CartItem;
 import com.shayanalejandra.nouri.exception.ConflictException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
@@ -56,16 +53,6 @@ class CartServiceTest {
     private CartService cartService;
 
     // -- addItem --
-
-    @Test
-    void addItem_noProfile_isForbidden_andTouchesNothing() {
-        when(userService.requireProfile(CLIENT, User.UserRole.CLIENT))
-                .thenThrow(new ForbiddenException("Create your client profile first"));
-
-        assertThatThrownBy(() -> cartService.addItem(CLIENT, new CartItemRequest("p1", 1)))
-                .isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(cartRepository, postingRepository);
-    }
 
     @Test
     void addItem_noCartYet_createsCartForThePostingsBranch() {

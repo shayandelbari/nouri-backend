@@ -15,6 +15,7 @@ import com.shayanalejandra.nouri.entity.order.TransactionItem;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 
@@ -70,9 +71,7 @@ public class TransactionService {
     public TransactionResponse confirmPickup(String transactionId, PickupRequest request, String restaurantId) {
         Transaction transaction = findTransaction(transactionId);
 
-        if (!Objects.equals(transaction.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This order belongs to another restaurant");
-        }
+        Ownership.requireRestaurant(transaction.getRestaurantId(), restaurantId, "order");
         if (transaction.getStatus() != Transaction.TransactionStatus.PAID) {
             throw new ConflictException("Only paid orders can be picked up");
         }
@@ -98,9 +97,7 @@ public class TransactionService {
             Transaction transaction = transactionRepository.findById(tx, transactionId)
                     .orElseThrow(() -> new NotFoundException("Order not found"));
 
-            if (!Objects.equals(transaction.getClientId(), clientId)) {
-                throw new ForbiddenException("This order belongs to another client");
-            }
+            Ownership.requireClient(transaction.getClientId(), clientId, "order");
 
             //This is very important, because technically transactions can't be cancelled
             //but, if you confirm and haven't paid, you should be able to cancel it

@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import com.google.cloud.Timestamp;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.order.Cart;
 import com.shayanalejandra.nouri.entity.order.CartItem;
 import com.shayanalejandra.nouri.entity.order.Transaction;
@@ -24,7 +23,6 @@ import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -52,16 +50,13 @@ public class CheckoutService {
     private final PostingRepository postingRepository;
     private final TransactionRepository transactionRepository;
     private final BranchRepository branchRepository;
-    private final UserService userService;
 
     /**
      * Places the order for the caller's cart.
-     * Fails if the caller isn't a client with a profile (403), already has an unfinished order (409),
+     * Fails if the client already has an unfinished order (409),
      * there's no cart (404) or any posting can't be bought in its quantity anymore (409)
      */
     public TransactionResponse checkout(String clientId) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         //One order at a time (checked before the Firestore transaction: a double click still can't
         //create two orders, because the first checkout deletes the cart the second one needs)
         if (transactionRepository.existsOpenByClientId(clientId)) {

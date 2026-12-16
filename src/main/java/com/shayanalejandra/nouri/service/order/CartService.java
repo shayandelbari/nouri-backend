@@ -10,14 +10,12 @@ import com.google.cloud.Timestamp;
 import com.shayanalejandra.nouri.dto.cart.CartItemRequest;
 import com.shayanalejandra.nouri.dto.cart.CartResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.order.Cart;
 import com.shayanalejandra.nouri.entity.order.CartItem;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -35,17 +33,14 @@ public class CartService {
 
     private final CartRepository cartRepository;
     private final PostingRepository postingRepository;
-    private final UserService userService;
 
     /**
      * Adds a posting to the cart, creating the cart if needed.
      * If the posting is already in the cart, the quantities are added together.
-     * Fails if the caller isn't a client (403), the posting doesn't exist (404), the cart has items
+     * Fails if the posting doesn't exist (404), the cart has items
      * from another branch (409) or the posting can't be bought in that quantity (409, see requireAvailable)
      */
     public CartResponse addItem(String clientId, CartItemRequest request) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         Posting posting = postingRepository.findById(request.postingId())
                 .orElseThrow(() -> new NotFoundException("Posting not found"));
 

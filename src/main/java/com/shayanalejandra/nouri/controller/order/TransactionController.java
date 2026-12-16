@@ -2,8 +2,6 @@ package com.shayanalejandra.nouri.controller.order;
 
 import java.util.List;
 
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,6 +11,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.transaction.PickupRequest;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
+import com.shayanalejandra.nouri.security.ClientOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
+import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.order.TransactionService;
 
 import jakarta.validation.Valid;
@@ -31,33 +32,37 @@ public class TransactionController {
     private final TransactionService transactionService;
 
     /** Client: its order history. */
+    @ClientOnly
     @GetMapping("/me")
-    public List<TransactionResponse> getMyOrders(@AuthenticationPrincipal Jwt token) {
-        return transactionService.getMyOrders(token.getSubject());
+    public List<TransactionResponse> getMyOrders(@CurrentUid String uid) {
+        return transactionService.getMyOrders(uid);
     }
 
     /** Restaurant: orders from all of its branches. */
+    @RestaurantOnly
     @GetMapping("/restaurant")
-    public List<TransactionResponse> getRestaurantOrders(@AuthenticationPrincipal Jwt token) {
-        return transactionService.getRestaurantOrders(token.getSubject());
+    public List<TransactionResponse> getRestaurantOrders(@CurrentUid String uid) {
+        return transactionService.getRestaurantOrders(uid);
     }
 
     /** The client or the restaurant of the order. 403 for anyone else. */
     @GetMapping("/{id}")
-    public TransactionResponse getOrder(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return transactionService.getOrder(id, token.getSubject());
+    public TransactionResponse getOrder(@CurrentUid String uid, @PathVariable String id) {
+        return transactionService.getOrder(id, uid);
     }
 
     /** Restaurant: PAID -> PICKED_UP with the client's code. 409 if not paid or the code is wrong. */
+    @RestaurantOnly
     @PatchMapping("/{id}/pickup")
-    public TransactionResponse confirmPickup(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public TransactionResponse confirmPickup(@CurrentUid String uid, @PathVariable String id,
                                              @Valid @RequestBody PickupRequest request) {
-        return transactionService.confirmPickup(id, request, token.getSubject());
+        return transactionService.confirmPickup(id, request, uid);
     }
 
     /** Client: PENDING_PAYMENT -> CANCELLED, stock given back. 409 from any other status. */
+    @ClientOnly
     @PatchMapping("/{id}/cancel")
-    public TransactionResponse cancelOrder(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return transactionService.cancelOrder(id, token.getSubject());
+    public TransactionResponse cancelOrder(@CurrentUid String uid, @PathVariable String id) {
+        return transactionService.cancelOrder(id, uid);
     }
 }

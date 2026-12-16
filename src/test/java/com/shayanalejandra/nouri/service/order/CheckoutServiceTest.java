@@ -10,7 +10,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
@@ -27,13 +26,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.order.Cart;
 import com.shayanalejandra.nouri.entity.order.CartItem;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.exception.ConflictException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
@@ -77,15 +74,6 @@ class CheckoutServiceTest {
         branch.setRestaurantId("restaurant-1");
         branch.setRestaurantName("Resto");
         branch.setName("Downtown");
-    }
-
-    @Test
-    void checkout_noProfile_isForbidden() {
-        when(userService.requireProfile(CLIENT, User.UserRole.CLIENT))
-                .thenThrow(new ForbiddenException("Create your client profile first"));
-
-        assertThatThrownBy(() -> checkoutService.checkout(CLIENT)).isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(transactionRepository, cartRepository);
     }
 
     @Test
