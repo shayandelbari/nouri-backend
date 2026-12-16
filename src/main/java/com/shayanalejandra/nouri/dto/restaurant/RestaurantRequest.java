@@ -1,7 +1,5 @@
 package com.shayanalejandra.nouri.dto.restaurant;
 
-import com.shayanalejandra.nouri.entity.shared.Image;
-
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -14,8 +12,9 @@ public record RestaurantRequest(
 
         String phone,
 
-        //Optional: logo (Firebase Storage path)
-        Image image,
+        //Required: the logo's imagePath from POST /api/images (must be the caller's own upload)
+        @NotBlank(message = "logoPath is required")
+        String logoPath,
 
         //Must be an active restaurant category (GET /api/restaurant-categories)
         @NotBlank(message = "categoryId is required")

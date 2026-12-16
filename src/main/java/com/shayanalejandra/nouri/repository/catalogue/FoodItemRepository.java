@@ -40,6 +40,14 @@ public class FoodItemRepository extends FirestoreRepository<FoodItem> {
                 .toList();
     }
 
+    /**
+     * True if a food item (archived or not) uses this image file. Used before deleting a replaced image.
+     * "image.storagePath" reads a field inside the image map (same query as PostingRepository.existsByImagePath).
+     */
+    public boolean existsByImagePath(String imagePath) {
+        return !await(collection.whereEqualTo("image.storagePath", imagePath).limit(1).get()).isEmpty();
+    }
+
     /** True if a non-archived food item uses this category. Answers the question if at
      * least one food item that ISN'T archived uses the category
      * Stops (limit(1)) at first match, we just need to know it exist, not how many*/

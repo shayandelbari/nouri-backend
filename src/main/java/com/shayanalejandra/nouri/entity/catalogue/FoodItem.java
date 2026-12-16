@@ -22,7 +22,7 @@ public class FoodItem extends BaseEntity {
     private List<String> tagIds = new ArrayList<>();
     private List<Allergen> allergens = new ArrayList<>();
     private List<Allergen> mayContain = new ArrayList<>();
-    private Image image;
+    private Image image; //Required for new and updated items (FoodItemRequest.imagePath). Older ones may have none (null)
     private long regularPrice; //(cents)
     private boolean archived;
 
