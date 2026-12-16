@@ -48,7 +48,7 @@ public class FoodItemService {
     public FoodItemResponse createFoodItem(FoodItemRequest request, String restaurantId) {
 
         //Check if user that sent request is a restaurant
-        userService.requireRole(restaurantId, User.UserRole.RESTAURANT);
+        userService.requireProfile(restaurantId, User.UserRole.RESTAURANT);
 
         //Category is required and must be active; tags are optional (empty list if none were sent)
         FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());

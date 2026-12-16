@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * The signed-in client's favorite branches. The client id is the caller's uid from the verified token.
+ * Client-only: every endpoint answers 403 for restaurants, admins and clients without a profile.
  * No request body anywhere: the branch id is in the URL.
  * See FoodItemController for what each Spring annotation does.
  */
@@ -30,6 +31,7 @@ public class FavoriteController {
 
     private final FavoriteService favoriteService;
 
+    /** 200 with the caller's favorites (empty list if none). */
     @GetMapping
     public List<FavoriteResponse> getMyFavorites(@AuthenticationPrincipal Jwt token) {
         return favoriteService.getFavorites(token.getSubject());

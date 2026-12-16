@@ -42,7 +42,7 @@ public class ReviewService {
      * wasn't picked up (409) or already has a review (409)
      */
     public ReviewResponse createReview(String clientId, ReviewRequest request) {
-        userService.requireRole(clientId, User.UserRole.CLIENT);
+        userService.requireProfile(clientId, User.UserRole.CLIENT);
 
         Transaction transaction = transactionRepository.findById(request.transactionId())
                 .orElseThrow(() -> new NotFoundException("Transaction not found"));

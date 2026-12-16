@@ -43,7 +43,7 @@ public class ReportService {
      * transaction doesn't exist (404), isn't the client's (403) or is from another restaurant (409)
      */
     public ReportResponse createReport(String clientId, ReportRequest request) {
-        userService.requireRole(clientId, User.UserRole.CLIENT);
+        userService.requireProfile(clientId, User.UserRole.CLIENT);
 
         if (!restaurantRepository.existsById(request.restaurantId())) {
             throw new NotFoundException("Restaurant not found");

@@ -41,7 +41,7 @@ public class CategoryRequestService {
 
     /** Restaurant: sends a PENDING request. 403 if the caller isn't a restaurant account. */
     public CategoryRequestResponse createRequest(String restaurantId, NewCategoryRequest request) {
-        userService.requireRole(restaurantId, User.UserRole.RESTAURANT);
+        userService.requireProfile(restaurantId, User.UserRole.RESTAURANT);
 
         CategoryRequest categoryRequest = new CategoryRequest();
         categoryRequest.setRestaurantId(restaurantId);

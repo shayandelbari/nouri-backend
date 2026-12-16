@@ -44,7 +44,7 @@ public class CartService {
      * from another branch (409) or the posting can't be bought in that quantity (409, see requireAvailable)
      */
     public CartResponse addItem(String clientId, CartItemRequest request) {
-        userService.requireRole(clientId, User.UserRole.CLIENT);
+        userService.requireProfile(clientId, User.UserRole.CLIENT);
 
         Posting posting = postingRepository.findById(request.postingId())
                 .orElseThrow(() -> new NotFoundException("Posting not found"));
