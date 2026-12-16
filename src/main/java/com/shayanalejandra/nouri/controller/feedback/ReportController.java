@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +16,9 @@ import com.shayanalejandra.nouri.dto.report.ReportRequest;
 import com.shayanalejandra.nouri.dto.report.ReportResolutionRequest;
 import com.shayanalejandra.nouri.dto.report.ReportResponse;
 import com.shayanalejandra.nouri.entity.feedback.Report;
+import com.shayanalejandra.nouri.security.AdminOnly;
+import com.shayanalejandra.nouri.security.ClientOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
 import com.shayanalejandra.nouri.service.feedback.ReportService;
 
 import jakarta.validation.Valid;
@@ -36,36 +37,41 @@ public class ReportController {
     private final ReportService reportService;
 
     /** Client: its own reports. */
+    @ClientOnly
     @GetMapping("/me")
-    public List<ReportResponse> getMyReports(@AuthenticationPrincipal Jwt token) {
-        return reportService.getMyReports(token.getSubject());
+    public List<ReportResponse> getMyReports(@CurrentUid String uid) {
+        return reportService.getMyReports(uid);
     }
 
     /** Admin: every report. */
+    @AdminOnly
     @GetMapping
-    public List<ReportResponse> getAllReports(@AuthenticationPrincipal Jwt token) {
-        return reportService.getAllReports(token.getSubject());
+    public List<ReportResponse> getAllReports() {
+        return reportService.getAllReports();
     }
 
     /** Client: 201 Created, as OPEN. */
+    @ClientOnly
     @PostMapping
-    public ResponseEntity<ReportResponse> createReport(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<ReportResponse> createReport(@CurrentUid String uid,
                                                        @Valid @RequestBody ReportRequest request) {
-        ReportResponse created = reportService.createReport(token.getSubject(), request);
+        ReportResponse created = reportService.createReport(uid, request);
         return ResponseEntity.created(URI.create("/api/reports/" + created.id())).body(created);
     }
 
     /** Admin: OPEN or IN_REVIEW -> RESOLVED, with a note. 409 if already closed. */
+    @AdminOnly
     @PatchMapping("/{id}/resolve")
-    public ReportResponse resolveReport(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public ReportResponse resolveReport(@CurrentUid String uid, @PathVariable String id,
                                         @Valid @RequestBody ReportResolutionRequest request) {
-        return reportService.closeReport(token.getSubject(), id, request, Report.ReportStatus.RESOLVED);
+        return reportService.closeReport(uid, id, request, Report.ReportStatus.RESOLVED);
     }
 
     /** Admin: OPEN or IN_REVIEW -> DISMISSED, with a note. 409 if already closed. */
+    @AdminOnly
     @PatchMapping("/{id}/dismiss")
-    public ReportResponse dismissReport(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public ReportResponse dismissReport(@CurrentUid String uid, @PathVariable String id,
                                         @Valid @RequestBody ReportResolutionRequest request) {
-        return reportService.closeReport(token.getSubject(), id, request, Report.ReportStatus.DISMISSED);
+        return reportService.closeReport(uid, id, request, Report.ReportStatus.DISMISSED);
     }
 }

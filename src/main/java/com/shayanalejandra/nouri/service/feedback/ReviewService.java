@@ -1,7 +1,6 @@
 package com.shayanalejandra.nouri.service.feedback;
 
 import java.util.List;
-import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
@@ -9,15 +8,13 @@ import com.shayanalejandra.nouri.dto.review.ReviewReplyRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewResponse;
 import com.shayanalejandra.nouri.entity.feedback.Review;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.feedback.ReviewRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -34,22 +31,17 @@ public class ReviewService {
 
     private final ReviewRepository reviewRepository;
     private final TransactionRepository transactionRepository;
-    private final UserService userService;
 
     /**
      * Creates the review of a picked-up order.
-     * Fails if the caller isn't a client (403), the transaction doesn't exist (404), isn't the client's (403),
+     * Fails if the transaction doesn't exist (404), isn't the client's (403),
      * wasn't picked up (409) or already has a review (409)
      */
     public ReviewResponse createReview(String clientId, ReviewRequest request) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         Transaction transaction = transactionRepository.findById(request.transactionId())
                 .orElseThrow(() -> new NotFoundException("Transaction not found"));
 
-        if (!Objects.equals(transaction.getClientId(), clientId)) {
-            throw new ForbiddenException("This transaction belongs to another client");
-        }
+        Ownership.requireClient(transaction.getClientId(), clientId, "transaction");
 
         //Only an order the client actually received can be reviewed
         if (transaction.getStatus() != Transaction.TransactionStatus.PICKED_UP) {
@@ -84,18 +76,14 @@ public class ReviewService {
     public ReviewResponse replyToReview(String reviewId, ReviewReplyRequest request, String restaurantId) {
         Review review = findReview(reviewId);
 
-        if (!Objects.equals(review.getRestaurantId(), restaurantId)) {
-            throw new ForbiddenException("This review belongs to another restaurant");
-        }
+        Ownership.requireRestaurant(review.getRestaurantId(), restaurantId, "review");
 
         review.setReply(request.reply());
         return ReviewResponse.from(reviewRepository.save(review));
     }
 
-    /** Admin: hides a review (HIDDEN) or shows it again (VISIBLE). 403 for any other role. */
-    public ReviewResponse setReviewStatus(String adminUid, String reviewId, Review.ReviewStatus status) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    /** Admin: hides a review (HIDDEN) or shows it again (VISIBLE). */
+    public ReviewResponse setReviewStatus(String reviewId, Review.ReviewStatus status) {
         Review review = findReview(reviewId);
         review.setStatus(status);
         return ReviewResponse.from(reviewRepository.save(review));

@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +16,10 @@ import com.shayanalejandra.nouri.dto.review.ReviewReplyRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewResponse;
 import com.shayanalejandra.nouri.entity.feedback.Review;
+import com.shayanalejandra.nouri.security.AdminOnly;
+import com.shayanalejandra.nouri.security.ClientOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
+import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.feedback.ReviewService;
 
 import jakarta.validation.Valid;
@@ -42,29 +44,33 @@ public class ReviewController {
     }
 
     /** Client: 201 Created. 409 if the order wasn't picked up or was already reviewed. */
+    @ClientOnly
     @PostMapping
-    public ResponseEntity<ReviewResponse> createReview(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<ReviewResponse> createReview(@CurrentUid String uid,
                                                        @Valid @RequestBody ReviewRequest request) {
-        ReviewResponse created = reviewService.createReview(token.getSubject(), request);
+        ReviewResponse created = reviewService.createReview(uid, request);
         return ResponseEntity.created(URI.create("/api/reviews/" + created.id())).body(created);
     }
 
     /** Restaurant: reply to one of its reviews. 403 if it's another restaurant's. */
+    @RestaurantOnly
     @PatchMapping("/{id}/reply")
-    public ReviewResponse replyToReview(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public ReviewResponse replyToReview(@CurrentUid String uid, @PathVariable String id,
                                         @Valid @RequestBody ReviewReplyRequest request) {
-        return reviewService.replyToReview(id, request, token.getSubject());
+        return reviewService.replyToReview(id, request, uid);
     }
 
     /** Admin: VISIBLE -> HIDDEN. */
+    @AdminOnly
     @PatchMapping("/{id}/hide")
-    public ReviewResponse hideReview(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return reviewService.setReviewStatus(token.getSubject(), id, Review.ReviewStatus.HIDDEN);
+    public ReviewResponse hideReview(@PathVariable String id) {
+        return reviewService.setReviewStatus(id, Review.ReviewStatus.HIDDEN);
     }
 
     /** Admin: HIDDEN -> VISIBLE. */
+    @AdminOnly
     @PatchMapping("/{id}/show")
-    public ReviewResponse showReview(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return reviewService.setReviewStatus(token.getSubject(), id, Review.ReviewStatus.VISIBLE);
+    public ReviewResponse showReview(@PathVariable String id) {
+        return reviewService.setReviewStatus(id, Review.ReviewStatus.VISIBLE);
     }
 }
