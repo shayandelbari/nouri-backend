@@ -3,9 +3,7 @@ package com.shayanalejandra.nouri.service.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,7 +19,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.shayanalejandra.nouri.dto.client.ClientRequest;
 import com.shayanalejandra.nouri.dto.client.ClientResponse;
 import com.shayanalejandra.nouri.entity.client.Client;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
@@ -43,7 +40,7 @@ class ClientServiceTest {
     private ClientService clientService;
 
     @Test
-    void createClientProfile_checksRoleOnly_andDefaultsOptionalFields() {
+    void createClientProfile_marksProfileComplete_andDefaultsOptionalFields() {
         //create() returns what it was given, like Firestore returning the stored document
         when(clientRepository.create(eq(UID), any(Client.class))).thenAnswer(invocation -> {
             Client client = invocation.getArgument(1);
@@ -54,8 +51,7 @@ class ClientServiceTest {
         ClientResponse response = clientService.createClientProfile(UID,
                 new ClientRequest("Ale", LocalDate.of(2000, 5, 14), null, null, null, null));
 
-        verify(userService).requireRole(UID, User.UserRole.CLIENT);
-        verify(userService, never()).requireProfile(anyString(), any());
+        verify(userService).markProfileComplete(UID);
         assertThat(response.dob()).isEqualTo(LocalDate.of(2000, 5, 14));
         assertThat(response.notifyFavorites()).isFalse(); //null in the request = off
         assertThat(response.allergenFilter()).isEmpty();

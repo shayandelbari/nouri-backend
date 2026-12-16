@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import com.shayanalejandra.nouri.dto.client.ClientRequest;
 import com.shayanalejandra.nouri.dto.client.ClientResponse;
 import com.shayanalejandra.nouri.entity.client.Client;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
@@ -30,11 +29,9 @@ public class ClientService {
 
     /**
      * Creates the caller's profile, once, after POST /api/me with role CLIENT.
-     * Fails if the caller isn't a client (403) or already has a profile (409)
+     * Only called from a @ClientOnly endpoint. Fails if the caller already has a profile (409)
      */
     public ClientResponse createClientProfile(String uid, ClientRequest request) {
-        userService.requireRole(uid, User.UserRole.CLIENT);
-
         Client client = new Client();
         client.setName(request.name());
         //dob LocalDate -> String: LocalDate.toString() always gives "yyyy-MM-dd"
@@ -48,7 +45,10 @@ public class ClientService {
         //create(id, ...) uses Firestore's create(): it refuses to overwrite, so a second profile
         //throws DocumentAlreadyExistsException, which becomes a 409 here (same as UserService.createMe)
         try {
-            return ClientResponse.from(clientRepository.create(uid, client));
+            Client saved = clientRepository.create(uid, client);
+            //users/{uid}.profileComplete = true: from now on @ClientOnly endpoints let this account in
+            userService.markProfileComplete(uid);
+            return ClientResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("A client profile already exists for this user");
         }

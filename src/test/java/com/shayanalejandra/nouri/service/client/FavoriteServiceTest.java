@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -20,11 +19,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shayanalejandra.nouri.entity.client.Favorite;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
-import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.FavoriteRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
@@ -47,15 +44,6 @@ class FavoriteServiceTest {
     private FavoriteService favoriteService;
 
     @Test
-    void addFavorite_noProfile_isForbidden() {
-        when(userService.requireProfile(CLIENT, User.UserRole.CLIENT))
-                .thenThrow(new ForbiddenException("Create your client profile first"));
-
-        assertThatThrownBy(() -> favoriteService.addFavorite(CLIENT, "b1")).isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(branchRepository, favoriteRepository);
-    }
-
-    @Test
     void addFavorite_twice_isConflict() {
         Branch branch = new Branch();
         branch.setId("b1");
@@ -74,25 +62,6 @@ class FavoriteServiceTest {
     }
 
     @Test
-    void getFavorites_restaurant_isForbidden_notAnEmptyList() {
-        when(userService.requireProfile("restaurant-1", User.UserRole.CLIENT))
-                .thenThrow(new ForbiddenException("Only a CLIENT account can do this"));
-
-        assertThatThrownBy(() -> favoriteService.getFavorites("restaurant-1")).isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(favoriteRepository, branchRepository);
-    }
-
-    @Test
-    void removeFavorite_restaurant_isForbidden() {
-        when(userService.requireProfile("restaurant-1", User.UserRole.CLIENT))
-                .thenThrow(new ForbiddenException("Only a CLIENT account can do this"));
-
-        assertThatThrownBy(() -> favoriteService.removeFavorite("restaurant-1", "b1"))
-                .isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(favoriteRepository);
-    }
-
-    @Test
     void getFavorites_client_returnsFavoritesWithBranchNames() {
         Branch branch = new Branch();
         branch.setId("b1");
@@ -102,7 +71,6 @@ class FavoriteServiceTest {
 
         assertThat(favoriteService.getFavorites(CLIENT)).singleElement()
                 .satisfies(favorite -> assertThat(favorite.branchName()).isEqualTo("Downtown"));
-        verify(userService).requireProfile(CLIENT, User.UserRole.CLIENT);
     }
 
     @Test

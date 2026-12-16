@@ -3,8 +3,6 @@ package com.shayanalejandra.nouri.controller.client;
 import java.net.URI;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -14,6 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.client.ClientRequest;
 import com.shayanalejandra.nouri.dto.client.ClientResponse;
+import com.shayanalejandra.nouri.security.ClientOnboarding;
+import com.shayanalejandra.nouri.security.ClientOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
 import com.shayanalejandra.nouri.service.client.ClientService;
 
 import jakarta.validation.Valid;
@@ -32,23 +33,26 @@ public class ClientController {
     private final ClientService clientService;
 
     /** 201 Created. 403 if the caller isn't a CLIENT account, 409 if the profile already exists. */
+    @ClientOnboarding
     @PostMapping
-    public ResponseEntity<ClientResponse> createClientProfile(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<ClientResponse> createClientProfile(@CurrentUid String uid,
                                                               @Valid @RequestBody ClientRequest request) {
-        ClientResponse created = clientService.createClientProfile(token.getSubject(), request);
+        ClientResponse created = clientService.createClientProfile(uid, request);
         return ResponseEntity.created(URI.create("/api/clients/me")).body(created);
     }
 
     /** 404 if the caller hasn't created a profile yet. */
+    @ClientOnboarding
     @GetMapping
-    public ClientResponse getClientProfile(@AuthenticationPrincipal Jwt token) {
-        return clientService.getClientProfile(token.getSubject());
+    public ClientResponse getClientProfile(@CurrentUid String uid) {
+        return clientService.getClientProfile(uid);
     }
 
     /** Replaces the editable fields. */
+    @ClientOnly
     @PutMapping
-    public ClientResponse updateClientProfile(@AuthenticationPrincipal Jwt token,
+    public ClientResponse updateClientProfile(@CurrentUid String uid,
                                               @Valid @RequestBody ClientRequest request) {
-        return clientService.updateClientProfile(token.getSubject(), request);
+        return clientService.updateClientProfile(uid, request);
     }
 }

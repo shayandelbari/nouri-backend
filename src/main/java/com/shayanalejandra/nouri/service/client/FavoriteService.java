@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 
 import com.shayanalejandra.nouri.dto.favorite.FavoriteResponse;
 import com.shayanalejandra.nouri.entity.client.Favorite;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
@@ -21,7 +20,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * A client's favorite branches (favorites/{clientId}_{branchId}).
  * clientId is always the caller's uid from the verified token, so a client only sees and changes its own favorites.
- * Favorites are client-only: every method starts with userService.requireProfile(clientId, CLIENT).
+ * Favorites are client-only: FavoriteController is @ClientOnly, so a restaurant or a client without a profile gets 403
+ * before reaching this service (a restaurant would otherwise just get an empty list).
  * The fixed document id (FavoriteRepository.idFor) means each branch can be a favorite only once per client.
  */
 @Service
@@ -34,11 +34,9 @@ public class FavoriteService {
 
     /**
      * Adds a branch to the caller's favorites.
-     * Fails if the caller isn't a client with a profile (403), the branch doesn't exist (404) or it's already a favorite (409)
+     * Fails if the branch doesn't exist (404) or it's already a favorite (409)
      */
     public FavoriteResponse addFavorite(String clientId, String branchId) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         Branch branch = branchRepository.findById(branchId)
                 .orElseThrow(() -> new NotFoundException("Branch not found"));
 
@@ -54,10 +52,8 @@ public class FavoriteService {
         }
     }
 
-    /** Removes a branch from the caller's favorites. 403 if the caller isn't a client with a profile, 404 if it wasn't a favorite. */
+    /** Removes a branch from the caller's favorites. 404 if it wasn't a favorite. */
     public void removeFavorite(String clientId, String branchId) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         String favoriteId = FavoriteRepository.idFor(clientId, branchId);
 
         //The id contains the caller's uid, so a client can only ever reach its own favorites
@@ -70,11 +66,8 @@ public class FavoriteService {
     /**
      * The caller's favorites with each branch's name and restaurant name
      * Loads every branch in one batch call (findAllByIds -> Firestore getAll) instead of one call per favorite
-     * 403 if the caller isn't a client with a profile (a restaurant would otherwise just get an empty list)
      */
     public List<FavoriteResponse> getFavorites(String clientId) {
-        userService.requireProfile(clientId, User.UserRole.CLIENT);
-
         List<Favorite> favorites = favoriteRepository.findAllByClientId(clientId);
 
         //map(Favorite::getBranchId) collects the branch ids; the result is a Map: branchId -> Branch
