@@ -7,12 +7,17 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+import com.shayanalejandra.nouri.security.UserRoleConverter;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -36,6 +41,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ForbiddenException.class)
     public ProblemDetail handleForbidden(ForbiddenException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
+    /**
+     * Spring Security's own exception, thrown when a role annotation (security/) refuses the caller:
+     * wrong role, suspended account, no account yet, or a client/restaurant that hasn't created its profile.
+     * Without this it would be a 403 with an empty body.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(AccessDeniedException e) {
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        boolean hasRole = caller != null && caller.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_CLIENT") || a.getAuthority().equals("ROLE_RESTAURANT"));
+        boolean hasProfile = caller != null && caller.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals(UserRoleConverter.PROFILE_COMPLETE));
+
+        //A client/restaurant without a profile is the one case the apps can fix by themselves
+        String detail = hasRole && !hasProfile
+                ? "Create your profile first"
+                : "Your account can't do this";
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
     }
 
     @ExceptionHandler(ConflictException.class)
