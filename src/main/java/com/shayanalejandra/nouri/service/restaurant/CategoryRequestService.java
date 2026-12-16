@@ -11,7 +11,6 @@ import com.shayanalejandra.nouri.dto.categoryRequest.NewCategoryRequest;
 import com.shayanalejandra.nouri.dto.foodCategory.FoodCategoryRequest;
 import com.shayanalejandra.nouri.dto.foodTag.FoodTagRequest;
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryRequest;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.CategoryRequest;
 import com.shayanalejandra.nouri.entity.shared.RequestStatus;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -19,7 +18,6 @@ import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.restaurant.CategoryRequestRepository;
 import com.shayanalejandra.nouri.service.catalogue.FoodCategoryService;
 import com.shayanalejandra.nouri.service.catalogue.FoodTagService;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -37,12 +35,9 @@ public class CategoryRequestService {
     private final RestaurantCategoryService restaurantCategoryService;
     private final FoodCategoryService foodCategoryService;
     private final FoodTagService foodTagService;
-    private final UserService userService;
 
-    /** Restaurant: sends a PENDING request. 403 if the caller isn't a restaurant account. */
+    /** Restaurant: sends a PENDING request. 403 if the caller hasn't created its restaurant profile yet. */
     public CategoryRequestResponse createRequest(String restaurantId, NewCategoryRequest request) {
-        userService.requireProfile(restaurantId, User.UserRole.RESTAURANT);
-
         CategoryRequest categoryRequest = new CategoryRequest();
         categoryRequest.setRestaurantId(restaurantId);
         categoryRequest.setType(request.type());
@@ -61,8 +56,7 @@ public class CategoryRequestService {
     }
 
     /** Admin: every request, in every status. */
-    public List<CategoryRequestResponse> getAllRequests(String adminUid) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public List<CategoryRequestResponse> getAllRequests() {
         return categoryRequestRepository.findAll().stream()
                 .map(CategoryRequestResponse::from)
                 .toList();
@@ -74,7 +68,7 @@ public class CategoryRequestService {
      * resultId links the request to what was created
      */
     public CategoryRequestResponse approveRequest(String adminUid, String requestId, CategoryApprovalRequest request) {
-        CategoryRequest categoryRequest = findPendingRequest(adminUid, requestId);
+        CategoryRequest categoryRequest = findPendingRequest(requestId);
 
         //finalName is optional: blank or missing = keep the restaurant's proposed name
         String finalName = (request.finalName() == null || request.finalName().isBlank())
@@ -84,11 +78,11 @@ public class CategoryRequestService {
         //switch on the type: each kind is created by the service that owns it, which returns the new id
         String resultId = switch (categoryRequest.getType()) {
             case RESTAURANT_CATEGORY -> restaurantCategoryService
-                    .createCategory(adminUid, new RestaurantCategoryRequest(finalName)).id();
+                    .createCategory(new RestaurantCategoryRequest(finalName)).id();
             case FOOD_CATEGORY -> foodCategoryService
-                    .createCategory(adminUid, new FoodCategoryRequest(finalName)).id();
+                    .createCategory(new FoodCategoryRequest(finalName)).id();
             case FOOD_TAG -> foodTagService
-                    .createTag(adminUid, new FoodTagRequest(finalName)).id();
+                    .createTag(new FoodTagRequest(finalName)).id();
         };
 
         categoryRequest.setStatus(RequestStatus.APPROVED);
@@ -101,7 +95,7 @@ public class CategoryRequestService {
 
     /** Admin: rejects a PENDING request with a note for the restaurant. */
     public CategoryRequestResponse rejectRequest(String adminUid, String requestId, CategoryRejectionRequest request) {
-        CategoryRequest categoryRequest = findPendingRequest(adminUid, requestId);
+        CategoryRequest categoryRequest = findPendingRequest(requestId);
 
         categoryRequest.setStatus(RequestStatus.REJECTED);
         categoryRequest.setReviewedByUid(adminUid);
@@ -109,11 +103,8 @@ public class CategoryRequestService {
         return CategoryRequestResponse.from(categoryRequestRepository.save(categoryRequest));
     }
 
-
-    /** Help function: checks the admin role, then finds the request; 404 if missing, 409 if already reviewed */
-    private CategoryRequest findPendingRequest(String adminUid, String requestId) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    /** Help function: finds the request; 404 if missing, 409 if already reviewed */
+    private CategoryRequest findPendingRequest(String requestId) {
         CategoryRequest categoryRequest = categoryRequestRepository.findById(requestId)
                 .orElseThrow(() -> new NotFoundException("Category request not found"));
 

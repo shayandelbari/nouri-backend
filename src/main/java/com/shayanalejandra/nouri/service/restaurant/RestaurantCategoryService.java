@@ -6,13 +6,11 @@ import org.springframework.stereotype.Service;
 
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryRequest;
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryResponse;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.restaurant.RestaurantCategory;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantCategoryRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -20,7 +18,7 @@ import lombok.RequiredArgsConstructor;
  * Restaurant categories (restaurantCategories/{id}), e.g. Bakery or Café. Same logic as FoodCategoryService:
  * only admins add, rename and (de)activate them, and every restaurant has exactly one active category.
  *
- * Admin methods start with userService.requireRole(adminUid, ADMIN): 403 for any other role.
+ * Admin methods are only called from @AdminOnly endpoints: Spring Security has already checked the role.
  * They're never deleted: restaurants keep pointing at them, so they're deactivated instead.
  */
 @Service
@@ -29,7 +27,6 @@ public class RestaurantCategoryService {
 
     private final RestaurantCategoryRepository restaurantCategoryRepository;
     private final RestaurantRepository restaurantRepository;
-    private final UserService userService;
 
     /** The categories a restaurant can pick from (selected by admin) */
     public List<RestaurantCategoryResponse> getAvailableCategories() {
@@ -41,17 +38,14 @@ public class RestaurantCategoryService {
     }
 
     /** Admin: all categories, deactivated ones included. */
-    public List<RestaurantCategoryResponse> getAllCategories(String adminUid) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public List<RestaurantCategoryResponse> getAllCategories() {
         return restaurantCategoryRepository.findAll().stream()
                 .map(RestaurantCategoryResponse::from)
                 .toList();
     }
 
     /** Admin: create a category without repeating names (Bakery == bakery). Also used by CategoryRequestService. */
-    public RestaurantCategoryResponse createCategory(String adminUid, RestaurantCategoryRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    public RestaurantCategoryResponse createCategory(RestaurantCategoryRequest request) {
         checkNameIsFree(request.name(), null);
 
         RestaurantCategory category = new RestaurantCategory();
@@ -63,10 +57,8 @@ public class RestaurantCategoryService {
     }
 
     /** Admin: rename a category (checks name availability again and updates existing one) */
-    public RestaurantCategoryResponse renameCategory(String adminUid, String categoryId,
+    public RestaurantCategoryResponse renameCategory(String categoryId,
                                                      RestaurantCategoryRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
         RestaurantCategory category = restaurantCategoryRepository.findById(categoryId)
                 .orElseThrow(() -> new NotFoundException("Restaurant category not found"));
 
@@ -77,9 +69,7 @@ public class RestaurantCategoryService {
     }
 
     /** Admin: deactivate (false) or reactivate (true). 409 when deactivating a category a restaurant still uses. */
-    public RestaurantCategoryResponse setCategoryActive(String adminUid, String categoryId, boolean active) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    public RestaurantCategoryResponse setCategoryActive(String categoryId, boolean active) {
         RestaurantCategory category = restaurantCategoryRepository.findById(categoryId)
                 .orElseThrow(() -> new NotFoundException("Restaurant category not found"));
 

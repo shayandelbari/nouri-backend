@@ -10,12 +10,10 @@ import org.springframework.stereotype.Service;
 import com.shayanalejandra.nouri.dto.foodTag.FoodTagRequest;
 import com.shayanalejandra.nouri.dto.foodTag.FoodTagResponse;
 import com.shayanalejandra.nouri.entity.catalogue.FoodTag;
-import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.catalogue.FoodTagRepository;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
-import com.shayanalejandra.nouri.service.identity.UserService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -23,7 +21,7 @@ import lombok.RequiredArgsConstructor;
  * Food tags (foodTags/{id}). Only admins add, rename and (de)activate them.
  * A food item can have none or many, and they must be active when the item is created or edited.
  *
- * Admin methods start with userService.requireRole(adminUid, ADMIN): 403 for any other role.
+ * Admin methods are only called from @AdminOnly endpoints: Spring Security has already checked the role.
  * FoodTags are never deleted: food items keep pointing at them, so they're deactivated instead.
  */
 @Service
@@ -32,7 +30,6 @@ public class FoodTagService {
 
     private final FoodTagRepository foodTagRepository;
     private final FoodItemRepository foodItemRepository;
-    private final UserService userService;
 
     /** The tags a restaurant can pick from. */
     public List<FoodTagResponse> getAvailableTags() {
@@ -44,17 +41,14 @@ public class FoodTagService {
     }
 
     /** Admin: all tags, deactivated ones included. */
-    public List<FoodTagResponse> getAllTags(String adminUid) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
+    public List<FoodTagResponse> getAllTags() {
         return foodTagRepository.findAll().stream()
                 .map(FoodTagResponse::from)
                 .toList();
     }
 
     /** Create a foodTag and check names. */
-    public FoodTagResponse createTag(String adminUid, FoodTagRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    public FoodTagResponse createTag(FoodTagRequest request) {
         checkNameIsFree(request.name(), null);
 
         FoodTag tag = new FoodTag();
@@ -66,9 +60,7 @@ public class FoodTagService {
     }
 
     /** Update a foodTag and check names. */
-    public FoodTagResponse renameTag(String adminUid, String tagId, FoodTagRequest request) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    public FoodTagResponse renameTag(String tagId, FoodTagRequest request) {
         FoodTag tag = foodTagRepository.findById(tagId)
                 .orElseThrow(() -> new NotFoundException("Food tag not found"));
 
@@ -79,9 +71,7 @@ public class FoodTagService {
     }
 
     /** Admin: deactivate (false) or reactivate (true). 409 when deactivating a tag a food item still uses. */
-    public FoodTagResponse setTagActive(String adminUid, String tagId, boolean active) {
-        userService.requireRole(adminUid, User.UserRole.ADMIN);
-
+    public FoodTagResponse setTagActive(String tagId, boolean active) {
         FoodTag tag = foodTagRepository.findById(tagId)
                 .orElseThrow(() -> new NotFoundException("Food tag not found"));
 

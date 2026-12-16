@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryRequest;
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryResponse;
+import com.shayanalejandra.nouri.security.AdminOnly;
 import com.shayanalejandra.nouri.service.restaurant.RestaurantCategoryService;
 
 import jakarta.validation.Valid;
@@ -41,35 +40,39 @@ public class RestaurantCategoryController {
     }
 
     /** Admin: all categories, deactivated ones included. */
+    @AdminOnly
     @GetMapping("/all")
-    public List<RestaurantCategoryResponse> getAllCategories(@AuthenticationPrincipal Jwt token) {
-        return restaurantCategoryService.getAllCategories(token.getSubject());
+    public List<RestaurantCategoryResponse> getAllCategories() {
+        return restaurantCategoryService.getAllCategories();
     }
 
     /** Admin: 201 Created, 409 if the name is taken (ignoring case). */
+    @AdminOnly
     @PostMapping
-    public ResponseEntity<RestaurantCategoryResponse> createCategory(@AuthenticationPrincipal Jwt token,
-                                                                     @Valid @RequestBody RestaurantCategoryRequest request) {
-        RestaurantCategoryResponse created = restaurantCategoryService.createCategory(token.getSubject(), request);
+    public ResponseEntity<RestaurantCategoryResponse> createCategory(@Valid @RequestBody RestaurantCategoryRequest request) {
+        RestaurantCategoryResponse created = restaurantCategoryService.createCategory(request);
         return ResponseEntity.created(URI.create("/api/restaurant-categories/" + created.id())).body(created);
     }
 
     /** Admin: rename. 409 if another category already has the name. */
+    @AdminOnly
     @PutMapping("/{id}")
-    public RestaurantCategoryResponse renameCategory(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public RestaurantCategoryResponse renameCategory(@PathVariable String id,
                                                      @Valid @RequestBody RestaurantCategoryRequest request) {
-        return restaurantCategoryService.renameCategory(token.getSubject(), id, request);
+        return restaurantCategoryService.renameCategory(id, request);
     }
 
     /** Admin: hide it from restaurants. 409 while a restaurant uses it. */
+    @AdminOnly
     @PatchMapping("/{id}/deactivate")
-    public RestaurantCategoryResponse deactivateCategory(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return restaurantCategoryService.setCategoryActive(token.getSubject(), id, false);
+    public RestaurantCategoryResponse deactivateCategory(@PathVariable String id) {
+        return restaurantCategoryService.setCategoryActive(id, false);
     }
 
     /** Admin: make it available again. */
+    @AdminOnly
     @PatchMapping("/{id}/activate")
-    public RestaurantCategoryResponse activateCategory(@AuthenticationPrincipal Jwt token, @PathVariable String id) {
-        return restaurantCategoryService.setCategoryActive(token.getSubject(), id, true);
+    public RestaurantCategoryResponse activateCategory(@PathVariable String id) {
+        return restaurantCategoryService.setCategoryActive(id, true);
     }
 }

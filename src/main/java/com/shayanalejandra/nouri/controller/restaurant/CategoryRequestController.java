@@ -4,8 +4,6 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,6 +16,9 @@ import com.shayanalejandra.nouri.dto.categoryRequest.CategoryApprovalRequest;
 import com.shayanalejandra.nouri.dto.categoryRequest.CategoryRejectionRequest;
 import com.shayanalejandra.nouri.dto.categoryRequest.CategoryRequestResponse;
 import com.shayanalejandra.nouri.dto.categoryRequest.NewCategoryRequest;
+import com.shayanalejandra.nouri.security.AdminOnly;
+import com.shayanalejandra.nouri.security.CurrentUid;
+import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.restaurant.CategoryRequestService;
 
 import jakarta.validation.Valid;
@@ -36,36 +37,41 @@ public class CategoryRequestController {
     private final CategoryRequestService categoryRequestService;
 
     /** Restaurant: its own requests. */
+    @RestaurantOnly
     @GetMapping("/me")
-    public List<CategoryRequestResponse> getMyRequests(@AuthenticationPrincipal Jwt token) {
-        return categoryRequestService.getMyRequests(token.getSubject());
+    public List<CategoryRequestResponse> getMyRequests(@CurrentUid String uid) {
+        return categoryRequestService.getMyRequests(uid);
     }
 
     /** Admin: every request. */
+    @AdminOnly
     @GetMapping
-    public List<CategoryRequestResponse> getAllRequests(@AuthenticationPrincipal Jwt token) {
-        return categoryRequestService.getAllRequests(token.getSubject());
+    public List<CategoryRequestResponse> getAllRequests() {
+        return categoryRequestService.getAllRequests();
     }
 
     /** Restaurant: 201 Created, as PENDING. */
+    @RestaurantOnly
     @PostMapping
-    public ResponseEntity<CategoryRequestResponse> createRequest(@AuthenticationPrincipal Jwt token,
+    public ResponseEntity<CategoryRequestResponse> createRequest(@CurrentUid String uid,
                                                                  @Valid @RequestBody NewCategoryRequest request) {
-        CategoryRequestResponse created = categoryRequestService.createRequest(token.getSubject(), request);
+        CategoryRequestResponse created = categoryRequestService.createRequest(uid, request);
         return ResponseEntity.created(URI.create("/api/category-requests/" + created.id())).body(created);
     }
 
     /** Admin: PENDING -> APPROVED and creates the category/tag. Body can be {}. 409 if the name is taken. */
+    @AdminOnly
     @PatchMapping("/{id}/approve")
-    public CategoryRequestResponse approveRequest(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public CategoryRequestResponse approveRequest(@CurrentUid String uid, @PathVariable String id,
                                                   @RequestBody CategoryApprovalRequest request) {
-        return categoryRequestService.approveRequest(token.getSubject(), id, request);
+        return categoryRequestService.approveRequest(uid, id, request);
     }
 
     /** Admin: PENDING -> REJECTED, with { "adminNote": ... }. */
+    @AdminOnly
     @PatchMapping("/{id}/reject")
-    public CategoryRequestResponse rejectRequest(@AuthenticationPrincipal Jwt token, @PathVariable String id,
+    public CategoryRequestResponse rejectRequest(@CurrentUid String uid, @PathVariable String id,
                                                  @Valid @RequestBody CategoryRejectionRequest request) {
-        return categoryRequestService.rejectRequest(token.getSubject(), id, request);
+        return categoryRequestService.rejectRequest(uid, id, request);
     }
 }
