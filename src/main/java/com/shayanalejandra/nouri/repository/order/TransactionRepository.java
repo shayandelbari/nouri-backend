@@ -40,6 +40,15 @@ public class TransactionRepository extends FirestoreRepository<Transaction> {
         return findAllWhere("restaurantId", restaurantId);
     }
 
+    /**
+     * Every order in one status. Used by OrderScheduler (PENDING_PAYMENT for the payment timeout, PAID for no-shows,
+     * CANCELLED for refund retries). The time filter (createdAt, pickupEnd) is done in TransactionService:
+     * an equality + a range filter on another field would need a composite index in Firestore.
+     */
+    public List<Transaction> findAllByStatus(Transaction.TransactionStatus status) {
+        return findAllWhere("status", status.name());
+    }
+
     /** Help function: one whereEqualTo query, documents -> toObject(Transaction.class) -> List (same pattern as FavoriteRepository) */
     private List<Transaction> findAllWhere(String field, String value) {
         return await(collection.whereEqualTo(field, value).get()).getDocuments().stream()

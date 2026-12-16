@@ -32,7 +32,8 @@ import lombok.RequiredArgsConstructor;
  * Checkout: turns the client's cart into an order (transactions/{id}) in ONE Firestore transaction:
  * re-checks and reserves the stock of every posting, creates the order with a snapshot of the prices,
  * and deletes the cart. If any check fails nothing is written, so stock is never oversold.
- * The order starts as PENDING_PAYMENT; payment (Stripe) isn't built yet.
+ * The order starts as PENDING_PAYMENT; the app then pays it with TransactionService.startPayment (Stripe),
+ * and it must be paid within orders.payment-timeout or OrderScheduler cancels it and gives the stock back.
  * A client has one order at a time: checkout is refused while another order is PENDING_PAYMENT or PAID.
  */
 @Service
