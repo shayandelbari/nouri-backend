@@ -8,8 +8,11 @@ import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.StatusCode;
 import com.google.cloud.firestore.*;
 import com.shayanalejandra.nouri.entity.BaseEntity;
+import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.FirestoreAccessException;
+import com.shayanalejandra.nouri.exception.ForbiddenException;
+import com.shayanalejandra.nouri.exception.NotFoundException;
 
 /**
  * Shared read/write operations for one Firestore collection.
@@ -130,6 +133,75 @@ public abstract class FirestoreRepository<T extends BaseEntity> {
     public void deleteById(String id){
         //Await already handles any unforeseen errors
         await(collection.document(id).delete());
+    }
+
+    // -- Firestore transactions --
+    // Used when several documents must change all-or-nothing (checkout: reduce stock + create the order + delete the cart).
+    // Inside a transaction, every read must happen before the first write.
+
+    /**
+     * Runs work inside one Firestore transaction (firestore.runTransaction) and returns its result.
+     * If another request changes a document this transaction read, Firestore re-runs work from the start.
+     * A NotFound/Forbidden/Conflict exception thrown inside work cancels the transaction (nothing is written)
+     * and reaches the service unchanged, so it still becomes a 404/403/409.
+     */
+    public <R> R runInTransaction(Transaction.Function<R> work) {
+        try {
+            return collection.getFirestore().runTransaction(work).get();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof NotFoundException
+                    || e.getCause() instanceof ForbiddenException
+                    || e.getCause() instanceof ConflictException) {
+                throw (RuntimeException) e.getCause();
+            }
+            throw new FirestoreAccessException("Firestore transaction failed", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new FirestoreAccessException("Interrupted while running a Firestore transaction", e);
+        }
+    }
+
+    /** findById inside a transaction: transaction.get(document) also locks the document until the commit. */
+    public Optional<T> findById(Transaction transaction, String id) {
+        DocumentSnapshot snapshot = await(transaction.get(collection.document(id)));
+        return snapshot.exists() ? Optional.of(snapshot.toObject(type)) : Optional.empty();
+    }
+
+    /** findAllByIds inside a transaction (transaction.getAll). Same mutable map as findAllByIds. */
+    public Map<String, T> findAllByIds(Transaction transaction, Collection<String> ids) {
+        DocumentReference[] refs = ids.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(collection::document)
+                .toArray(DocumentReference[]::new);
+        Map<String, T> result = new HashMap<>();
+        if (refs.length == 0) {
+            return result;
+        }
+        for (DocumentSnapshot snapshot : await(transaction.getAll(refs))) {
+            if (snapshot.exists()) {
+                result.put(snapshot.getId(), snapshot.toObject(type));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * save inside a transaction: transaction.set only queues the write, it happens at the commit.
+     * Returns the document id (generated here when the entity has none), so the service can read it back afterwards.
+     */
+    public String save(Transaction transaction, T entity) {
+        DocumentReference ref = (entity.getId() == null)
+                ? collection.document()
+                : collection.document(entity.getId());
+        entity.setUpdatedAt(null); // null = let @ServerTimestamp refresh it
+        transaction.set(ref, entity);
+        return ref.getId();
+    }
+
+    /** deleteById inside a transaction (queued until the commit, like save). */
+    public void deleteById(Transaction transaction, String id) {
+        transaction.delete(collection.document(id));
     }
 
     /**
