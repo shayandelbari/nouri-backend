@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Objects;
 
 import com.google.cloud.firestore.Firestore;
+import com.google.cloud.firestore.QueryDocumentSnapshot;
+import com.google.cloud.firestore.WriteBatch;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
 import com.shayanalejandra.nouri.repository.FirestoreRepository;
 import org.springframework.stereotype.Repository;
@@ -15,6 +17,10 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class PostingRepository extends FirestoreRepository<Posting> {
+
+    //Firestore refuses a WriteBatch with more than 500 writes
+    private static final int MAX_WRITES_PER_BATCH = 500;
+
     public PostingRepository(Firestore firestore){
         super(firestore, "postings", Posting.class);
     }
@@ -57,6 +63,27 @@ public class PostingRepository extends FirestoreRepository<Posting> {
         return !await(collection.whereEqualTo("branchId", branchId)
                 .whereIn("status", List.of(Posting.PostingStatus.DRAFT.name(), Posting.PostingStatus.ACTIVE.name()))
                 .limit(1).get()).isEmpty();
+    }
+
+    /**
+     * Cancels everything a restaurant has on sale, in batches of 500 (same pattern as FavoriteRepository).
+     * SOLD_OUT too: if one of its orders is cancelled, the stock comes back and the posting would be ACTIVE again.
+     * Changes only the status field, so it can't overwrite the inventory of a checkout happening at the same moment
+     * (that checkout is re-run by Firestore, sees CANCELLED and fails). Returns how many were cancelled.
+     */
+    public int cancelAllOnSaleByRestaurantId(String restaurantId) {
+        List<QueryDocumentSnapshot> documents = await(collection.whereEqualTo("restaurantId", restaurantId)
+                .whereIn("status", List.of(Posting.PostingStatus.ACTIVE.name(), Posting.PostingStatus.SOLD_OUT.name()))
+                .get()).getDocuments();
+
+        for (int start = 0; start < documents.size(); start += MAX_WRITES_PER_BATCH) {
+            WriteBatch batch = collection.getFirestore().batch();
+            documents.subList(start, Math.min(start + MAX_WRITES_PER_BATCH, documents.size()))
+                    .forEach(document -> batch.update(document.getReference(),
+                            "status", Posting.PostingStatus.CANCELLED.name()));
+            await(batch.commit());
+        }
+        return documents.size();
     }
 
     /** Find all of a restaurant's postings, in every status. */

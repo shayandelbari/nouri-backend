@@ -7,7 +7,7 @@ import com.shayanalejandra.nouri.entity.identity.User;
 
 /**
  * What GET/POST /api/me return: the caller's account.
- * Only fields the apps need; internal ones (fcmTokens, updatedAt) stay on the server.
+ * Only fields the apps need; internal ones (deviceIds, updatedAt) stay on the server.
  */
 public record MeResponse(
         String uid,

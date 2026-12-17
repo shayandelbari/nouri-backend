@@ -35,6 +35,7 @@ import com.shayanalejandra.nouri.dto.transaction.PaymentResponse;
 import com.shayanalejandra.nouri.dto.transaction.PickupRequest;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
+import com.shayanalejandra.nouri.entity.notification.Notification;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.entity.order.Transaction.TransactionStatus;
 import com.shayanalejandra.nouri.entity.order.TransactionItem;
@@ -65,6 +66,8 @@ class TransactionServiceTest {
     private PostingRepository postingRepository;
     @Mock
     private PaymentService paymentService;
+    @Mock
+    private OrderNotifications orderNotifications;
 
     private TransactionService transactionService;
 
@@ -75,7 +78,8 @@ class TransactionServiceTest {
     void setUp() {
         transactionService = new TransactionService(transactionRepository, postingRepository, paymentService,
                 new OrderProperties(Duration.ofMinutes(15)),
-                new StripeProperties("sk_test_x", "whsec_x", "cad"));
+                new StripeProperties("sk_test_x", "whsec_x", "cad"),
+                orderNotifications);
     }
 
     // -- getOrder --
@@ -256,6 +260,7 @@ class TransactionServiceTest {
         assertThat(response.status()).isEqualTo(TransactionStatus.CANCELLED);
         assertThat(response.refundedAmount()).isEqualTo(TOTAL);
         assertThat(response.cancellationReason()).contains("Out of bread");
+        verify(orderNotifications).cancelledByRestaurant(order, "Out of bread");
         assertThat(soldOut.getInventory()).isEqualTo(2);
     }
 
@@ -309,9 +314,13 @@ class TransactionServiceTest {
     void markPaid_pendingOrder_becomesPaid() {
         Transaction order = order(TransactionStatus.PENDING_PAYMENT);
         stubTransaction(order);
+        Notification newOrder = new Notification();
+        when(orderNotifications.recordNewOrder(tx, order)).thenReturn(newOrder);
 
         transactionService.markPaid("o1", PAYMENT, TOTAL, "cad");
 
+        verify(orderNotifications).pushNewOrder(newOrder);
+        verify(orderNotifications).orderConfirmed(order);
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
         assertThat(order.getPaidAt()).isNotNull();
         assertThat(order.getStripePaymentIntentId()).isEqualTo(PAYMENT);
@@ -323,6 +332,8 @@ class TransactionServiceTest {
         stubTransaction(paidOrder());
 
         transactionService.markPaid("o1", PAYMENT, TOTAL, "cad");
+
+        verifyNoInteractions(orderNotifications); //nobody is notified twice
 
         verify(transactionRepository, never()).save(eq(tx), any(Transaction.class));
     }
@@ -336,6 +347,7 @@ class TransactionServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.PENDING_PAYMENT);
         verify(transactionRepository, never()).save(eq(tx), any(Transaction.class));
+        verifyNoInteractions(orderNotifications);
     }
 
     @Test
@@ -349,6 +361,8 @@ class TransactionServiceTest {
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.CANCELLED);
         verify(paymentService).refund(PAYMENT, TOTAL, "cancel-o1");
         assertThat(order.getRefundedAmount()).isEqualTo(TOTAL);
+        verify(orderNotifications).latePaymentRefunded(order);
+        verify(orderNotifications, never()).pushNewOrder(any()); //the restaurant has nothing to prepare
     }
 
     // -- scheduled jobs --

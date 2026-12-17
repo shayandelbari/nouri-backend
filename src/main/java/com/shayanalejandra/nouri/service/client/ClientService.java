@@ -91,8 +91,9 @@ public class ClientService {
     /**
      * Deletes the caller's whole client account: carts/{uid}, its favorites, clients/{uid}, users/{uid}
      * and finally the Firebase Auth account (UserService.deleteAccount).
-     * Kept on purpose: transactions (restaurants' order history and tax records), reviews and reports.
+     * Kept on purpose: transactions (restaurants' order history and tax records) and reviews.
      * They keep the clientId, which then points to no profile: show their author as "Deleted user".
+     * Reports are kept too, but never hold a clientId.
      * Fails if the account isn't a client (403) or has an order in progress, PENDING_PAYMENT or PAID (409).
      * Every step can run again: if one fails halfway, the user can still sign in and call this again to finish.
      */

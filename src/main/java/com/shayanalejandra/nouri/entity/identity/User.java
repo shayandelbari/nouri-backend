@@ -19,7 +19,9 @@ public class User extends BaseEntity {
     private String email;
     private UserRole role;
     private AccountStatus status = AccountStatus.ACTIVE;
-    private List<String> fcmTokens = new ArrayList<>();
+    //Firebase Installation IDs of the devices this user is signed in on: where push notifications are sent.
+    //Only changed through UserRepository.addDevice/removeDevice
+    private List<String> deviceIds = new ArrayList<>();
     //true once the role's profile exists (clients/{uid} or restaurants/{uid}). Set by ClientService/RestaurantService
     //when the profile is created; UserRoleConverter reads it to decide if the caller has finished onboarding
     private boolean profileComplete;

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
@@ -17,6 +18,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shayanalejandra.nouri.dto.review.ReviewRequest;
 import com.shayanalejandra.nouri.entity.feedback.Review;
+import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
@@ -24,6 +28,7 @@ import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.repository.feedback.ReviewRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
+import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 /** Unit tests for reviews: only your own picked-up order, and only once. */
 @ExtendWith(MockitoExtension.class)
@@ -37,6 +42,8 @@ class ReviewServiceTest {
     private TransactionRepository transactionRepository;
     @Mock
     private UserService userService;
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private ReviewService reviewService;
@@ -67,6 +74,23 @@ class ReviewServiceTest {
                 .thenThrow(new DocumentAlreadyExistsException("reviews/o1 already exists", null));
 
         assertThatThrownBy(() -> reviewService.createReview(CLIENT, REQUEST)).isInstanceOf(ConflictException.class);
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void createReview_tellsTheRestaurant() {
+        when(transactionRepository.findById("o1"))
+                .thenReturn(Optional.of(order(CLIENT, Transaction.TransactionStatus.PICKED_UP)));
+        when(reviewRepository.create(eq("o1"), any(Review.class))).thenAnswer(invocation -> {
+            Review review = invocation.getArgument(1);
+            review.setId("o1"); //what Firestore returns
+            return review;
+        });
+
+        reviewService.createReview(CLIENT, REQUEST);
+
+        verify(notificationService).notifyOnce("o1", "restaurant-1", NotificationType.NEW_REVIEW, "New review",
+                "5/5: Great", new NotificationTarget(TargetType.REVIEW, "o1"));
     }
 
 

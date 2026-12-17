@@ -28,4 +28,11 @@ public final class Ownership {
             throw new ForbiddenException("This " + what + " belongs to another client");
         }
     }
+
+    /** 403 "This {what} belongs to someone else" unless ownerId is the caller's uid. For things any role can own. */
+    public static void requireUser(String ownerId, String uid, String what) {
+        if (!Objects.equals(ownerId, uid)) {
+            throw new ForbiddenException("This " + what + " belongs to someone else");
+        }
+    }
 }
