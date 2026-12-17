@@ -16,6 +16,7 @@ import com.shayanalejandra.nouri.dto.transaction.PaymentResponse;
 import com.shayanalejandra.nouri.dto.transaction.PickupRequest;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
+import com.shayanalejandra.nouri.entity.notification.Notification;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.entity.order.Transaction.TransactionStatus;
 import com.shayanalejandra.nouri.entity.order.TransactionItem;
@@ -61,6 +62,11 @@ public class TransactionService {
     private final PaymentService paymentService;
     private final OrderProperties orderProperties;
     private final StripeProperties stripeProperties;
+    private final OrderNotifications orderNotifications;
+
+    /** What markPaid's Firestore transaction returns: the order, and the notification saved with it (null if not PAID) */
+    private record PaidOrder(Transaction transaction, Notification newOrder) {
+    }
 
     // ------------------------------------------------------------------ reads
 
@@ -192,6 +198,7 @@ public class TransactionService {
         Transaction cancelled = cancelWithStockBack(transactionId,
                 current -> requireRestaurantCanCancel(current, restaurantId),
                 "Cancelled by the restaurant: " + request.reason());
+        orderNotifications.cancelledByRestaurant(cancelled, request.reason());
 
         //paidAt is only set by markPaid, so it tells whether there is money to give back
         if (cancelled.getPaidAt() != null) {
@@ -212,9 +219,12 @@ public class TransactionService {
      * Stripe can send the same event more than once, so an order that's already PAID is left as it is.
      * If the order was cancelled meanwhile (timeout, restaurant), the payment is recorded and refunded right away.
      * amount/currency come from Stripe and must match the order, otherwise the order isn't marked as paid.
+     * The restaurant's "New order" notification is saved in the same Firestore transaction as PAID. If it were saved
+     * afterwards and the server stopped in between, Stripe's repeated event would be ignored (paidAt is set)
+     * and the restaurant would never hear about the order.
      */
     public void markPaid(String transactionId, String paymentIntentId, long amount, String currency) {
-        Transaction updated = transactionRepository.runInTransaction(tx -> {
+        PaidOrder updated = transactionRepository.runInTransaction(tx -> {
             Transaction transaction = transactionRepository.findById(tx, transactionId).orElse(null);
             if (transaction == null) {
                 log.error("Stripe payment {} is for order {}, which doesn't exist", paymentIntentId, transactionId);
@@ -231,18 +241,31 @@ public class TransactionService {
 
             transaction.setStripePaymentIntentId(paymentIntentId);
             transaction.setPaidAt(Timestamp.now());
+            Notification newOrder = null;
             if (transaction.getStatus() == TransactionStatus.PENDING_PAYMENT) {
                 transaction.setStatus(TransactionStatus.PAID);
+                newOrder = orderNotifications.recordNewOrder(tx, transaction);
             }
             transactionRepository.save(tx, transaction);
-            return transaction;
+            return new PaidOrder(transaction, newOrder);
         });
 
+        if (updated == null) {
+            return;
+        }
+        Transaction order = updated.transaction();
+
+        if (order.getStatus() == TransactionStatus.PAID) {
+            orderNotifications.pushNewOrder(updated.newOrder());
+            orderNotifications.orderConfirmed(order);
+        }
+
         //Paid after it was cancelled: the client gets the money back
-        if (updated != null && updated.getStatus() == TransactionStatus.CANCELLED) {
+        if (order.getStatus() == TransactionStatus.CANCELLED) {
             log.warn("Order {} was paid after it was cancelled: refunding it", transactionId);
+            orderNotifications.latePaymentRefunded(order);
             try {
-                refundCancelledOrder(updated);
+                refundCancelledOrder(order);
             } catch (RuntimeException e) {
                 //The payment is recorded (paidAt), so retryMissingRefunds will refund it later.
                 //Not rethrown: the webhook must still answer 200, or Stripe resends an event we've already handled

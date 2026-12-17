@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -24,6 +25,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.google.cloud.Timestamp;
+import com.google.cloud.firestore.Transaction;
 import com.shayanalejandra.nouri.entity.notification.Notification;
 import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
 import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
@@ -101,6 +103,17 @@ class NotificationServiceTest {
         notificationService.notify(UID, NotificationType.NEW_ORDER, "t", "b", ORDER);
 
         verify(pushService).push(saved);
+    }
+
+    @Test
+    void record_savesInsideTheTransaction_andDoesNotPushYet() {
+        Transaction tx = mock(Transaction.class);
+
+        Notification recorded = notificationService.record(tx, "o1", UID, NotificationType.NEW_ORDER, "t", "b", ORDER);
+
+        assertThat(recorded.getId()).isEqualTo("uid-1_NEW_ORDER_o1");
+        verify(notificationRepository).save(tx, recorded);
+        verifyNoInteractions(pushService);
     }
 
     // -- inbox --

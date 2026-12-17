@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.google.cloud.Timestamp;
+import com.google.cloud.firestore.Transaction;
 import com.shayanalejandra.nouri.dto.notification.NotificationResponse;
 import com.shayanalejandra.nouri.dto.notification.UnreadCountResponse;
 import com.shayanalejandra.nouri.entity.notification.Notification;
@@ -63,13 +64,35 @@ public class NotificationService {
     public void notifyOnce(String eventKey, String recipientUid, NotificationType type, String title, String body,
                            NotificationTarget target) {
         try {
-            Notification saved = notificationRepository.create(recipientUid + "_" + type.name() + "_" + eventKey,
+            Notification saved = notificationRepository.create(idFor(recipientUid, type, eventKey),
                     newNotification(recipientUid, type, title, body, target));
             pushService.push(saved);
         } catch (DocumentAlreadyExistsException e) {
             log.debug("{} was already notified of {} {}", recipientUid, type, eventKey);
         } catch (RuntimeException e) {
             log.error("Could not notify {} of {} {}", recipientUid, type, eventKey, e);
+        }
+    }
+
+    /**
+     * The first half of notifyOnce, inside the caller's Firestore transaction: the entry is saved together with
+     * the rest of that transaction, or not at all. Unlike notify, a failure here does cancel the caller's work.
+     * Nothing is pushed yet: call pushRecorded with the result after the transaction has finished.
+     */
+    public Notification record(Transaction transaction, String eventKey, String recipientUid, NotificationType type,
+                               String title, String body, NotificationTarget target) {
+        Notification notification = newNotification(recipientUid, type, title, body, target);
+        notification.setId(idFor(recipientUid, type, eventKey));
+        notificationRepository.save(transaction, notification);
+        return notification;
+    }
+
+    /** The second half: pushes what record saved. Never throws. */
+    public void pushRecorded(Notification notification) {
+        try {
+            pushService.push(notification);
+        } catch (RuntimeException e) {
+            log.error("Could not push notification {}", notification.getId(), e);
         }
     }
 
@@ -107,6 +130,11 @@ public class NotificationService {
     }
 
     // ------------------------------------------------------------------ help functions
+
+    /** Help function: the predictable id that makes a notification unique per recipient + type + event */
+    private static String idFor(String recipientUid, NotificationType type, String eventKey) {
+        return recipientUid + "_" + type.name() + "_" + eventKey;
+    }
 
     /** Help function: a new unread notification that expires after RETENTION */
     private static Notification newNotification(String recipientUid, NotificationType type, String title, String body,
