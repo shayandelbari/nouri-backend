@@ -62,11 +62,19 @@ class RestaurantServiceTest {
     @Mock
     private UserService userService;
     @Mock
+<<<<<<< HEAD
     private StorageService storageService;
     @Mock
     private NotificationService notificationService;
     @Mock
     private ReportService reportService;
+=======
+    private NotificationService notificationService;
+    @Mock
+    private ReportService reportService;
+    @Mock
+    private StorageService storageService;
+>>>>>>> 4efe22ee90497470e237440841687aaa1074bb83
 
     @InjectMocks
     private RestaurantService restaurantService;
