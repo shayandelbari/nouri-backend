@@ -30,6 +30,7 @@ import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 import com.shayanalejandra.nouri.service.feedback.ReportService;
@@ -47,6 +48,8 @@ class RestaurantServiceTest {
     private RestaurantRepository restaurantRepository;
     @Mock
     private BranchRepository branchRepository;
+    @Mock
+    private PostingRepository postingRepository;
     @Mock
     private RestaurantCategoryService restaurantCategoryService;
     @Mock
@@ -104,7 +107,7 @@ class RestaurantServiceTest {
     }
 
     @Test
-    void suspend_approved_tellsTheOwnerWhy() {
+    void suspend_approved_tellsTheOwnerWhy_andStopsItsSales() {
         when(restaurantRepository.findById(OWNER))
                 .thenReturn(Optional.of(restaurant(Restaurant.RestaurantStatus.APPROVED)));
         when(restaurantRepository.save(any(Restaurant.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -114,6 +117,7 @@ class RestaurantServiceTest {
         verify(notificationService).notify(eq(OWNER), eq(NotificationType.RESTAURANT_SUSPENDED), anyString(),
                 contains("3 open reports"), any());
         verify(reportService).resolveReports(OWNER);
+        verify(postingRepository).cancelAllOnSaleByRestaurantId(OWNER);
     }
 
     @Test

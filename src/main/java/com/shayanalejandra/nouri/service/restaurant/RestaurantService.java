@@ -16,6 +16,7 @@ import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
+import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 import com.shayanalejandra.nouri.service.feedback.ReportService;
@@ -38,6 +39,8 @@ public class RestaurantService {
 
     private final RestaurantRepository restaurantRepository;
     private final BranchRepository branchRepository;
+    //Directly, not through PostingService: that one already depends on this class (through BranchService)
+    private final PostingRepository postingRepository;
     private final RestaurantCategoryService restaurantCategoryService;
     private final UserService userService;
     private final NotificationService notificationService;
@@ -166,7 +169,11 @@ public class RestaurantService {
         return RestaurantResponse.from(saved);
     }
 
-    /** Admin: APPROVED -> SUSPENDED, with the reason. Resolves its open reports. 409 from any other status. */
+    /**
+     * Admin: APPROVED -> SUSPENDED, with the reason. 409 from any other status.
+     * Also cancels its postings on sale and resolves its open reports. Existing orders aren't touched:
+     * clients can still pick up what they paid for. Drafts stay, but can't be published while suspended.
+     */
     public RestaurantResponse suspendRestaurant(String restaurantId, RestaurantStatusRequest request) {
         Restaurant restaurant = findRestaurant(restaurantId);
 
@@ -176,7 +183,9 @@ public class RestaurantService {
         restaurant.setStatus(Restaurant.RestaurantStatus.SUSPENDED);
         restaurant.setStatusReason(request.reason());
         Restaurant saved = restaurantRepository.save(restaurant);
-        log.info("Restaurant {} suspended", restaurantId);
+        //After the status is saved, so nothing new can be published in between
+        int cancelled = postingRepository.cancelAllOnSaleByRestaurantId(restaurantId);
+        log.info("Restaurant {} suspended, {} postings cancelled", restaurantId, cancelled);
 
         notifyOwner(saved, NotificationType.RESTAURANT_SUSPENDED, "Restaurant suspended",
                 saved.getName() + " is suspended. Reason: " + request.reason());
