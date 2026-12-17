@@ -12,11 +12,13 @@ import com.shayanalejandra.nouri.dto.foodItem.FoodItemResponse;
 import com.shayanalejandra.nouri.entity.catalogue.FoodCategory;
 import com.shayanalejandra.nouri.entity.catalogue.FoodItem;
 import com.shayanalejandra.nouri.entity.catalogue.FoodTag;
+import com.shayanalejandra.nouri.entity.shared.Image;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.FoodItemRepository;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
+import com.shayanalejandra.nouri.service.storage.StorageService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -36,6 +38,7 @@ public class FoodItemService {
     private final PostingRepository postingRepository;
     private final FoodCategoryService foodCategoryService;
     private final FoodTagService foodTagService;
+    private final StorageService storageService;
 
     /**
      * Creates a new foodItem in firebase using FoodItemRequest
@@ -49,6 +52,8 @@ public class FoodItemService {
         //Category is required and must be active; tags are optional (empty list if none were sent)
         FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());
         List<FoodTag> tags = foodTagService.getActiveTags(request.tagIds());
+        //403 if the image is another account's upload, 404 if it was never uploaded
+        Image image = storageService.getOwnedImage(restaurantId, request.imagePath());
 
         FoodItem foodItem = new FoodItem();
         foodItem.setRestaurantId(restaurantId);
@@ -58,7 +63,7 @@ public class FoodItemService {
         foodItem.setCategoryId(category.getId());
         //Only the ids are stored: map(FoodTag::getId) turns each FoodTag into its id
         foodItem.setTagIds(tags.stream().map(FoodTag::getId).toList());
-        foodItem.setImage(request.image());
+        foodItem.setImage(image);
         //Allergen lists are optional in the request: null is stored as an empty list
         foodItem.setAllergens(request.allergens() != null ? request.allergens() : new ArrayList<>());
         foodItem.setMayContain(request.mayContain() != null ? request.mayContain() : new ArrayList<>());
@@ -82,18 +87,30 @@ public class FoodItemService {
         FoodCategory category = foodCategoryService.getActiveCategory(request.categoryId());
         List<FoodTag> tags = foodTagService.getActiveTags(request.tagIds());
 
+        //Same path as now = image unchanged, nothing to check. A new path must be the caller's own upload
+        Image oldImage = foodItem.getImage();
+        boolean imageReplaced = oldImage == null || !Objects.equals(oldImage.getStoragePath(), request.imagePath());
+        if (imageReplaced) {
+            foodItem.setImage(storageService.getOwnedImage(restaurantId, request.imagePath()));
+        }
+
         //Same fields as create; restaurantId and archived are never changed here
         foodItem.setName(request.name());
         foodItem.setDescription(request.description());
         foodItem.setRegularPrice(request.regularPrice());
         foodItem.setCategoryId(category.getId());
         foodItem.setTagIds(tags.stream().map(FoodTag::getId).toList());
-        foodItem.setImage(request.image());
         foodItem.setAllergens(request.allergens() != null ? request.allergens() : new ArrayList<>());
         foodItem.setMayContain(request.mayContain() != null ? request.mayContain() : new ArrayList<>());
 
         //save(): the item already has an id, so the existing document is replaced
-        return FoodItemResponse.from(foodItemRepository.save(foodItem), category, tags);
+        FoodItem saved = foodItemRepository.save(foodItem);
+
+        //Only after the save: if it failed, the old image must still be there
+        if (imageReplaced && oldImage != null) {
+            deleteImageIfUnused(restaurantId, oldImage.getStoragePath());
+        }
+        return FoodItemResponse.from(saved, category, tags);
     }
 
     /**
@@ -111,8 +128,8 @@ public class FoodItemService {
      */
     public void deleteFoodItem(String foodItemId, String restaurantId) {
 
-        //404 if it doesn't exist, 403 if it's another restaurant's (the returned item isn't needed)
-        findOwnedFoodItem(foodItemId, restaurantId);
+        //404 if it doesn't exist, 403 if it's another restaurant's
+        FoodItem foodItem = findOwnedFoodItem(foodItemId, restaurantId);
 
         //Any posting, in any status, still points at this item (orders, history) -> 409, archive instead
 
@@ -122,6 +139,11 @@ public class FoodItemService {
         }
 
         foodItemRepository.deleteById(foodItemId);
+
+        //No posting was ever made from it (checked above), so its image file isn't needed anymore
+        if (foodItem.getImage() != null) {
+            deleteImageIfUnused(restaurantId, foodItem.getImage().getStoragePath());
+        }
     }
 
 
@@ -173,6 +195,18 @@ public class FoodItemService {
 
         Ownership.requireRestaurant(foodItem.getRestaurantId(), restaurantId, "food item");
         return foodItem;
+    }
+
+    /**
+     * Help function: deletes an image file that was replaced or whose item was deleted, unless something still shows it.
+     * Postings copy the item's image at publish (PostingService.publishPosting) and are kept for history,
+     * so a file one of them uses stays. Another item may also have been given the same upload.
+     */
+    private void deleteImageIfUnused(String restaurantId, String imagePath) {
+        if (postingRepository.existsByImagePath(imagePath) || foodItemRepository.existsByImagePath(imagePath)) {
+            return;
+        }
+        storageService.deleteImage(restaurantId, imagePath);
     }
 
     /**

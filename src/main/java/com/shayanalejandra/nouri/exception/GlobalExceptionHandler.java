@@ -99,6 +99,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "The payment service is not available right now. Please try again.");
     }
 
+    /** Cloud Storage trouble: log the details for us, send the client a generic message (same as handlePaymentProvider). */
+    @ExceptionHandler(StorageProviderException.class)
+    public ProblemDetail handleStorageProvider(StorageProviderException e) {
+        log.error("Cloud Storage error: {}", e.getMessage(), e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The image service is not available right now. Please try again.");
+    }
+
     /** Database trouble: log the details for us, send the client a generic message. */
     @ExceptionHandler(FirestoreAccessException.class)
     public ProblemDetail handleFirestore(FirestoreAccessException e) {

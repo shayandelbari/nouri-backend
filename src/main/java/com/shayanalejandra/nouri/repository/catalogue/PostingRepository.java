@@ -36,6 +36,16 @@ public class PostingRepository extends FirestoreRepository<Posting> {
     }
 
     /**
+     * True if a posting (in any status) shows this image file. Used before deleting a replaced food item image:
+     * postings keep the image they were published with. "image.storagePath" reads a field inside the image map.
+     */
+    public boolean existsByImagePath(String imagePath) {
+        return !await(
+                collection.whereEqualTo("image.storagePath", imagePath).limit(1).get()
+        ).isEmpty();
+    }
+
+    /**
      * True if a DRAFT or ACTIVE posting was made from this food item. Used before archiving a food item.
      * whereIn("status", [...]): matches documents whose status is any of the listed values (like SQL IN).
      */

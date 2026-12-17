@@ -13,6 +13,7 @@ import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
 import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
+import com.shayanalejandra.nouri.entity.shared.Image;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
@@ -22,6 +23,7 @@ import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 import com.shayanalejandra.nouri.service.feedback.ReportService;
 import com.shayanalejandra.nouri.service.identity.UserService;
 import com.shayanalejandra.nouri.service.notification.NotificationService;
+import com.shayanalejandra.nouri.service.storage.StorageService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +47,7 @@ public class RestaurantService {
     private final UserService userService;
     private final NotificationService notificationService;
     private final ReportService reportService;
+    private final StorageService storageService;
 
     /**
      * Creates the caller's restaurant, once, after POST /api/me with role RESTAURANT. It starts PENDING.
@@ -53,11 +56,13 @@ public class RestaurantService {
      */
     public RestaurantResponse createRestaurantProfile(String uid, RestaurantRequest request) {
         restaurantCategoryService.getActiveCategory(request.categoryId());
+        //403 if the logo is another account's upload, 404 if it was never uploaded
+        Image logo = storageService.getOwnedImage(uid, request.logoPath());
 
         Restaurant restaurant = new Restaurant();
         restaurant.setName(request.name().trim());
         restaurant.setPhone(request.phone());
-        restaurant.setImage(request.image());
+        restaurant.setLogo(logo);
         restaurant.setCategoryId(request.categoryId());
         //status stays PENDING (the entity's default) until an admin approves it
 
@@ -90,9 +95,15 @@ public class RestaurantService {
         String newName = request.name().trim();
         boolean renamed = !Objects.equals(restaurant.getName(), newName);
 
+        //Same path as now = logo unchanged, nothing to check. A new path must be the caller's own upload
+        Image oldLogo = restaurant.getLogo();
+        boolean logoReplaced = oldLogo == null || !Objects.equals(oldLogo.getStoragePath(), request.logoPath());
+        if (logoReplaced) {
+            restaurant.setLogo(storageService.getOwnedImage(uid, request.logoPath()));
+        }
+
         restaurant.setName(newName);
         restaurant.setPhone(request.phone());
-        restaurant.setImage(request.image());
         restaurant.setCategoryId(request.categoryId());
 
         if (restaurant.getStatus() == Restaurant.RestaurantStatus.REJECTED) {
@@ -101,6 +112,11 @@ public class RestaurantService {
         }
 
         Restaurant saved = restaurantRepository.save(restaurant);
+
+        //Only after the save: if it failed, the old logo must still be there. Nothing else copies the logo
+        if (logoReplaced && oldLogo != null) {
+            storageService.deleteImage(uid, oldLogo.getStoragePath());
+        }
 
         //Branches keep a copy of the name (Firestore has no joins), so it's refreshed here.
         //Postings and orders keep the name they had when they were published/placed

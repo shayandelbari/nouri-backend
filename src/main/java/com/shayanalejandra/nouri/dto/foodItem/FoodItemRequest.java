@@ -1,7 +1,6 @@
 package com.shayanalejandra.nouri.dto.foodItem;
 
 import com.shayanalejandra.nouri.entity.shared.Allergen;
-import com.shayanalejandra.nouri.entity.shared.Image;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -30,7 +29,10 @@ public record FoodItemRequest(
         //Tags are optional, nulls are handled in service
         List<@NotBlank String> tagIds,
 
-        Image image,
+        //Required: the imagePath from POST /api/images (must be the caller's own upload)
+        @NotBlank(message = "imagePath is required")
+        String imagePath,
+
         List<Allergen> allergens,
         List<Allergen> mayContain
 ) {}

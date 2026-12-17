@@ -25,7 +25,7 @@ public record FoodItemResponse(
         long regularPrice,
         boolean archived,
 
-        Image image,
+        Image image, //storagePath + url to show it. null only for items created before images were required
         List<Allergen> allergens,
         List<Allergen> mayContain
 ) {

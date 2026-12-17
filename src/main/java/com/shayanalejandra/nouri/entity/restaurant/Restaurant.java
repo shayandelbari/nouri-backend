@@ -17,8 +17,7 @@ public class Restaurant extends BaseEntity {
     private String name;
     private String phone;
     //private String email; not needed: the login email is on the User document (same uid)
-    private Image image; //So different to c#, we don't need to specify ? cuz its null by default
-    //some developers like to add the @Nullable annotation to make this difference
+    private Image logo; //Required for new and updated profiles (RestaurantRequest.logoPath). Older ones may have none (null)
     private String categoryId;
     private RestaurantStatus status = RestaurantStatus.PENDING;
     private String statusReason;

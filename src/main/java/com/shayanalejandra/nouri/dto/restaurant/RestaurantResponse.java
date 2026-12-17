@@ -8,7 +8,7 @@ public record RestaurantResponse(
         String id,
         String name,
         String phone,
-        Image image,
+        Image logo, //storagePath + url to show it. null only for profiles created before logos were required
         String categoryId,
         Restaurant.RestaurantStatus status,
         String statusReason
@@ -18,7 +18,7 @@ public record RestaurantResponse(
                 restaurant.getId(),
                 restaurant.getName(),
                 restaurant.getPhone(),
-                restaurant.getImage(),
+                restaurant.getLogo(),
                 restaurant.getCategoryId(),
                 restaurant.getStatus(),
                 restaurant.getStatusReason());
