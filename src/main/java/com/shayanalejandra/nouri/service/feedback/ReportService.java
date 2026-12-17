@@ -30,8 +30,8 @@ import lombok.RequiredArgsConstructor;
  * Reports: clients report a restaurant, and once it has more than FLAG_ABOVE open reports it's flagged to the admins.
  * Admins don't handle reports one by one: their only action is suspending the restaurant
  * (RestaurantService.suspendRestaurant), which resolves its reports, so the count starts again if it's approved later.
- * Deidentified: nothing here says who sent a report. Nothing is logged here either: RequestLoggingFilter writes
- * the caller's uid for each request, so a line about the restaurant next to it would show who reported it.
+ * Deidentified: nothing here says who sent a report. The logs don't either: RequestLoggingFilter hides
+ * the caller on /api/reports, so don't log the client here.
  */
 @Service
 @RequiredArgsConstructor
