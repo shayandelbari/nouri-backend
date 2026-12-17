@@ -40,6 +40,8 @@ public class Notification extends BaseEntity {
         ORDER_REFUNDED, //the payment arrived after the order was cancelled
         PICKUP_ENDING_SOON,
         FAVORITE_POSTED,
-        REPORT_CLOSED //resolved or dismissed
+
+        //-- to admins --
+        RESTAURANT_FLAGGED //too many open reports
     }
 }

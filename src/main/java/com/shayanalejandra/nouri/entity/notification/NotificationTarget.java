@@ -18,6 +18,6 @@ public class NotificationTarget {
     private String id; //id of the document of that type
 
     public enum TargetType {
-        ORDER, REVIEW, RESTAURANT, CATEGORY_REQUEST, BRANCH, REPORT
+        ORDER, REVIEW, RESTAURANT, CATEGORY_REQUEST, BRANCH
     }
 }

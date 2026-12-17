@@ -1,5 +1,8 @@
 package com.shayanalejandra.nouri.repository.identity;
 
+import java.util.List;
+import java.util.Objects;
+
 import com.shayanalejandra.nouri.repository.FirestoreRepository;
 import org.springframework.stereotype.Repository;
 
@@ -15,6 +18,14 @@ public class UserRepository extends FirestoreRepository<User> {
 
     public UserRepository(Firestore firestore) {
         super(firestore, "users", User.class);
+    }
+
+    /** Every account with this role, e.g. the admins to notify. */
+    public List<User> findAllByRole(User.UserRole role) {
+        return await(collection.whereEqualTo("role", role.name()).get()).getDocuments().stream()
+                .map(document -> document.toObject(User.class))
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     /** Sets users/{uid}.profileComplete = true, changing only that field. */

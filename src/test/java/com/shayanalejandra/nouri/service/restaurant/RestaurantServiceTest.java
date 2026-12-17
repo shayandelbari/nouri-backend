@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -20,6 +22,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantRequest;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantStatusRequest;
+import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -27,7 +32,9 @@ import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
+import com.shayanalejandra.nouri.service.feedback.ReportService;
 import com.shayanalejandra.nouri.service.identity.UserService;
+import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 /** Unit tests for restaurant profiles and their admin lifecycle (PENDING -> APPROVED/REJECTED, APPROVED <-> SUSPENDED). */
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +51,10 @@ class RestaurantServiceTest {
     private RestaurantCategoryService restaurantCategoryService;
     @Mock
     private UserService userService;
+    @Mock
+    private NotificationService notificationService;
+    @Mock
+    private ReportService reportService;
 
     @InjectMocks
     private RestaurantService restaurantService;
@@ -88,6 +99,21 @@ class RestaurantServiceTest {
 
         assertThat(restaurantService.approveRestaurant(OWNER).status())
                 .isEqualTo(Restaurant.RestaurantStatus.APPROVED);
+        verify(notificationService).notify(eq(OWNER), eq(NotificationType.RESTAURANT_APPROVED), anyString(),
+                anyString(), eq(new NotificationTarget(TargetType.RESTAURANT, OWNER)));
+    }
+
+    @Test
+    void suspend_approved_tellsTheOwnerWhy() {
+        when(restaurantRepository.findById(OWNER))
+                .thenReturn(Optional.of(restaurant(Restaurant.RestaurantStatus.APPROVED)));
+        when(restaurantRepository.save(any(Restaurant.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        restaurantService.suspendRestaurant(OWNER, new RestaurantStatusRequest("3 open reports"));
+
+        verify(notificationService).notify(eq(OWNER), eq(NotificationType.RESTAURANT_SUSPENDED), anyString(),
+                contains("3 open reports"), any());
+        verify(reportService).resolveReports(OWNER);
     }
 
     @Test
@@ -97,6 +123,7 @@ class RestaurantServiceTest {
 
         assertThatThrownBy(() -> restaurantService.approveRestaurant(OWNER))
                 .isInstanceOf(ConflictException.class);
+        verifyNoInteractions(notificationService);
     }
 
     @Test

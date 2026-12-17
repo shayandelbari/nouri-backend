@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantRequest;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantResponse;
 import com.shayanalejandra.nouri.dto.restaurant.RestaurantStatusRequest;
+import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -15,7 +18,9 @@ import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
+import com.shayanalejandra.nouri.service.feedback.ReportService;
 import com.shayanalejandra.nouri.service.identity.UserService;
+import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -33,6 +38,8 @@ public class RestaurantService {
     private final BranchRepository branchRepository;
     private final RestaurantCategoryService restaurantCategoryService;
     private final UserService userService;
+    private final NotificationService notificationService;
+    private final ReportService reportService;
 
     /**
      * Creates the caller's restaurant, once, after POST /api/me with role RESTAURANT. It starts PENDING.
@@ -129,7 +136,11 @@ public class RestaurantService {
         }
         restaurant.setStatus(Restaurant.RestaurantStatus.APPROVED);
         restaurant.setStatusReason(null);
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        Restaurant saved = restaurantRepository.save(restaurant);
+
+        notifyOwner(saved, NotificationType.RESTAURANT_APPROVED, "Restaurant approved",
+                saved.getName() + " is approved. You can now publish postings.");
+        return RestaurantResponse.from(saved);
     }
 
     /** Admin: PENDING -> REJECTED, with the reason. 409 from any other status. */
@@ -141,10 +152,14 @@ public class RestaurantService {
         }
         restaurant.setStatus(Restaurant.RestaurantStatus.REJECTED);
         restaurant.setStatusReason(request.reason());
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        Restaurant saved = restaurantRepository.save(restaurant);
+
+        notifyOwner(saved, NotificationType.RESTAURANT_REJECTED, "Restaurant not approved",
+                saved.getName() + " wasn't approved. Reason: " + request.reason());
+        return RestaurantResponse.from(saved);
     }
 
-    /** Admin: APPROVED -> SUSPENDED, with the reason. 409 from any other status. */
+    /** Admin: APPROVED -> SUSPENDED, with the reason. Resolves its open reports. 409 from any other status. */
     public RestaurantResponse suspendRestaurant(String restaurantId, RestaurantStatusRequest request) {
         Restaurant restaurant = findRestaurant(restaurantId);
 
@@ -153,7 +168,12 @@ public class RestaurantService {
         }
         restaurant.setStatus(Restaurant.RestaurantStatus.SUSPENDED);
         restaurant.setStatusReason(request.reason());
-        return RestaurantResponse.from(restaurantRepository.save(restaurant));
+        Restaurant saved = restaurantRepository.save(restaurant);
+
+        notifyOwner(saved, NotificationType.RESTAURANT_SUSPENDED, "Restaurant suspended",
+                saved.getName() + " is suspended. Reason: " + request.reason());
+        reportService.resolveReports(restaurantId);
+        return RestaurantResponse.from(saved);
     }
 
     /** Used by BranchService: the caller's restaurant or 404 (also covers "not a restaurant account"). */
@@ -168,6 +188,12 @@ public class RestaurantService {
                 .orElseThrow(() -> new NotFoundException("Restaurant not found"));
     }
 
+
+    /** Help function: tells the owner (same id as the restaurant). notify, not notifyOnce: a status can come back */
+    private void notifyOwner(Restaurant restaurant, NotificationType type, String title, String body) {
+        notificationService.notify(restaurant.getId(), type, title, body,
+                new NotificationTarget(TargetType.RESTAURANT, restaurant.getId()));
+    }
 
     /** Help function: findById returns an Optional; orElseThrow gives the restaurant or throws 404 */
     private Restaurant findRestaurant(String restaurantId) {
