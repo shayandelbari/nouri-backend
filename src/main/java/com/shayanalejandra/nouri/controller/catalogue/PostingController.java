@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.posting.PostingRequest;
 import com.shayanalejandra.nouri.dto.posting.PostingResponse;
+import com.shayanalejandra.nouri.security.ClientOnly;
 import com.shayanalejandra.nouri.security.CurrentUid;
 import com.shayanalejandra.nouri.security.RestaurantOnly;
 import com.shayanalejandra.nouri.service.catalogue.PostingService;
@@ -39,6 +40,13 @@ public class PostingController {
     @GetMapping
     public List<PostingResponse> getMyPostings(@CurrentUid String uid) {
         return postingService.getPostingsByResId(uid);
+    }
+
+    /** Client: every branch's active postings (not expired), ending soonest first. For the home feed. */
+    @ClientOnly
+    @GetMapping("/active")
+    public List<PostingResponse> getActivePostings() {
+        return postingService.getActivePostings();
     }
 
     /** Client: a branch's active postings. */

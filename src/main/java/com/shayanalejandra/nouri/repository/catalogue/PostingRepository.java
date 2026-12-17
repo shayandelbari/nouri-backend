@@ -68,6 +68,17 @@ public class PostingRepository extends FirestoreRepository<Posting> {
                 .toList();
     }
 
+    /**
+     * Every posting with this status, across all branches (e.g. ACTIVE for the client's home feed).
+     * One whereEqualTo on a single field, so Firestore's automatic index covers it (no composite index needed).
+     */
+    public List<Posting> findAllByStatus(Posting.PostingStatus status) {
+        return await(collection.whereEqualTo("status", status.name()).get()).getDocuments().stream()
+                .map(document -> document.toObject(Posting.class))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     /** A branch's postings with this status (e.g. ACTIVE for the client's list). Two whereEqualTo = AND. */
     public List<Posting> findAllByBranchIdAndStatus(String branchId, Posting.PostingStatus status) {
         return await(collection.whereEqualTo("branchId", branchId)

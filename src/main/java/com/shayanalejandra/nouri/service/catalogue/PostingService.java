@@ -1,6 +1,7 @@
 package com.shayanalejandra.nouri.service.catalogue;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -195,6 +196,21 @@ public class PostingService {
                 .toList();
     }
 
+    /**
+     * What clients browse on their home screen: every ACTIVE posting, from every branch, whose expiry
+     * date hasn't passed (same rule as getActivePostingsByBranchId), the ones ending soonest first.
+     * The expiry date is filtered here, not in the query: equality on status + a range on expiryDate
+     * would need a composite Firestore index. Which of these the app shows (e.g. only today's) is up to the app.
+     */
+    public List<PostingResponse> getActivePostings() {
+        Timestamp now = Timestamp.now();
+
+        return postingRepository.findAllByStatus(Posting.PostingStatus.ACTIVE).stream()
+                .filter(posting -> posting.getExpiryDate().compareTo(now) > 0) //expiry still in the future
+                .sorted(Comparator.comparing(Posting::getExpiryDate))         //pickup ending soonest first
+                .map(PostingResponse::from)
+                .toList();
+    }
 
     /** Help function: finds the posting and checks that this restaurant owns it */
     private Posting findOwnedPosting(String postingId, String restaurantId) {
