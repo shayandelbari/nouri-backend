@@ -8,6 +8,9 @@ import com.shayanalejandra.nouri.dto.review.ReviewReplyRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewRequest;
 import com.shayanalejandra.nouri.dto.review.ReviewResponse;
 import com.shayanalejandra.nouri.entity.feedback.Review;
+import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.DocumentAlreadyExistsException;
@@ -15,6 +18,7 @@ import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.feedback.ReviewRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
+import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -31,6 +35,7 @@ public class ReviewService {
 
     private final ReviewRepository reviewRepository;
     private final TransactionRepository transactionRepository;
+    private final NotificationService notificationService;
 
     /**
      * Creates the review of a picked-up order.
@@ -59,7 +64,12 @@ public class ReviewService {
 
         //create() refuses to overwrite an existing document -> DocumentAlreadyExistsException -> 409
         try {
-            return ReviewResponse.from(reviewRepository.create(transaction.getId(), review));
+            Review saved = reviewRepository.create(transaction.getId(), review);
+
+            notificationService.notifyOnce(saved.getId(), saved.getRestaurantId(), NotificationType.NEW_REVIEW,
+                    "New review", saved.getScore() + "/5: " + saved.getLabel(),
+                    new NotificationTarget(TargetType.REVIEW, saved.getId()));
+            return ReviewResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("This order has already been reviewed");
         }

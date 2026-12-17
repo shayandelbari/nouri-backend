@@ -11,6 +11,9 @@ import com.shayanalejandra.nouri.dto.categoryRequest.NewCategoryRequest;
 import com.shayanalejandra.nouri.dto.foodCategory.FoodCategoryRequest;
 import com.shayanalejandra.nouri.dto.foodTag.FoodTagRequest;
 import com.shayanalejandra.nouri.dto.restaurantCategory.RestaurantCategoryRequest;
+import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget;
+import com.shayanalejandra.nouri.entity.notification.NotificationTarget.TargetType;
 import com.shayanalejandra.nouri.entity.restaurant.CategoryRequest;
 import com.shayanalejandra.nouri.entity.shared.RequestStatus;
 import com.shayanalejandra.nouri.exception.ConflictException;
@@ -18,6 +21,7 @@ import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.restaurant.CategoryRequestRepository;
 import com.shayanalejandra.nouri.service.catalogue.FoodCategoryService;
 import com.shayanalejandra.nouri.service.catalogue.FoodTagService;
+import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -35,6 +39,7 @@ public class CategoryRequestService {
     private final RestaurantCategoryService restaurantCategoryService;
     private final FoodCategoryService foodCategoryService;
     private final FoodTagService foodTagService;
+    private final NotificationService notificationService;
 
     /** Restaurant: sends a PENDING request. 403 if the caller hasn't created its restaurant profile yet. */
     public CategoryRequestResponse createRequest(String restaurantId, NewCategoryRequest request) {
@@ -90,7 +95,10 @@ public class CategoryRequestService {
         categoryRequest.setFinalName(finalName);
         categoryRequest.setAdminNote(request.adminNote());
         categoryRequest.setResultId(resultId);
-        return CategoryRequestResponse.from(categoryRequestRepository.save(categoryRequest));
+        CategoryRequest saved = categoryRequestRepository.save(categoryRequest);
+
+        notifyRestaurant(saved, "Category request approved", "\"" + finalName + "\" is now available.");
+        return CategoryRequestResponse.from(saved);
     }
 
     /** Admin: rejects a PENDING request with a note for the restaurant. */
@@ -100,7 +108,18 @@ public class CategoryRequestService {
         categoryRequest.setStatus(RequestStatus.REJECTED);
         categoryRequest.setReviewedByUid(adminUid);
         categoryRequest.setAdminNote(request.adminNote());
-        return CategoryRequestResponse.from(categoryRequestRepository.save(categoryRequest));
+        CategoryRequest saved = categoryRequestRepository.save(categoryRequest);
+
+        notifyRestaurant(saved, "Category request declined",
+                "\"" + saved.getProposedName() + "\" wasn't added. Reason: " + request.adminNote());
+        return CategoryRequestResponse.from(saved);
+    }
+
+    /** Help function: tells the restaurant its request was answered (once: a reviewed request can't change again) */
+    private void notifyRestaurant(CategoryRequest request, String title, String body) {
+        notificationService.notifyOnce(request.getId(), request.getRestaurantId(),
+                NotificationType.CATEGORY_REQUEST_ANSWERED, title, body,
+                new NotificationTarget(TargetType.CATEGORY_REQUEST, request.getId()));
     }
 
     /** Help function: finds the request; 404 if missing, 409 if already reviewed */

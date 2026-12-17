@@ -16,6 +16,7 @@ import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.security.Ownership;
+import com.shayanalejandra.nouri.service.client.FavoriteNotifications;
 import com.shayanalejandra.nouri.service.restaurant.BranchService;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
@@ -38,6 +39,7 @@ public class PostingService {
     private final RestaurantRepository restaurantRepository;
     private final FoodItemService foodItemService;
     private final BranchService branchService;
+    private final FavoriteNotifications favoriteNotifications;
 
     /**
      * Creates a DRAFT posting. Clients don't see it until it's published.
@@ -149,8 +151,10 @@ public class PostingService {
 
         posting.setStatus(Posting.PostingStatus.ACTIVE);
         posting.setPublishedAt(Timestamp.now()); //Timestamp.now(): the current time
+        Posting published = postingRepository.save(posting);
 
-        return PostingResponse.from(postingRepository.save(posting));
+        favoriteNotifications.notifyFollowers(published); //in the background
+        return PostingResponse.from(published);
     }
 
     /** Cancels a DRAFT or ACTIVE posting. 409 if it already sold out, expired or was cancelled. */
