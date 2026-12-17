@@ -27,6 +27,15 @@ stripe:
   webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
   currency: cad
 
+logging:
+  level:
+    # Our own code: request lines (RequestLoggingFilter), handled errors (GlobalExceptionHandler)
+    # and business events (order paid, restaurant approved...). DEBUG shows more, e.g. ignored Stripe events.
+    com.shayanalejandra.nouri: INFO
+    # The one-line-per-request log. Set it to WARN to hide those lines and keep everything else.
+    com.shayanalejandra.nouri.config.RequestLoggingFilter: INFO
+    # Spring and the libraries keep their default (INFO): mostly startup lines, then quiet unless something is wrong
+
 orders:
   # An unpaid order (PENDING_PAYMENT) keeps its stock this long, then OrderScheduler cancels it.
   payment-timeout: 15m

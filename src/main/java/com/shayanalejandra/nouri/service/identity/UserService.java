@@ -13,6 +13,7 @@ import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.identity.UserRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Account records (users/{uid}). The uid and email passed in must come from the
@@ -20,6 +21,7 @@ import lombok.RequiredArgsConstructor;
  * Roles and onboarding are checked by Spring Security (security/UserRoleConverter + the role annotations);
  * markProfileComplete is how a new profile gets recorded on the account.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -33,7 +35,10 @@ public class UserService {
         User user = new User(null, email, toUserRole(request.role())); // username: asked later in onboarding
 
         try {
-            return MeResponse.from(userRepository.create(uid, user));
+            MeResponse created = MeResponse.from(userRepository.create(uid, user));
+            //uid and role only: the email is personal data and stays out of the logs
+            log.info("Account {} created as {}", uid, user.getRole());
+            return created;
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("An account already exists for this user");
         }
@@ -63,6 +68,7 @@ public class UserService {
     public void deleteAccount(String uid) {
         userRepository.deleteById(uid);
         firebaseAuthService.deleteUser(uid);
+        log.info("Account {} deleted (users/{} and its Firebase Auth sign-in)", uid, uid);
     }
 
     /**

@@ -24,6 +24,7 @@ import com.shayanalejandra.nouri.service.catalogue.FoodTagService;
 import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Category requests (categoryRequests/{id}): restaurants can't create categories or tags themselves,
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
  * One flow for the three kinds: RESTAURANT_CATEGORY, FOOD_CATEGORY and FOOD_TAG.
  * Lifecycle: PENDING -> APPROVED or REJECTED (RequestStatus).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CategoryRequestService {
@@ -50,7 +52,9 @@ public class CategoryRequestService {
         categoryRequest.setReason(request.reason());
         //status stays PENDING (the entity's default)
 
-        return CategoryRequestResponse.from(categoryRequestRepository.save(categoryRequest));
+        CategoryRequest saved = categoryRequestRepository.save(categoryRequest);
+        log.info("Category request {} ({}) sent by restaurant {}", saved.getId(), saved.getType(), restaurantId);
+        return CategoryRequestResponse.from(saved);
     }
 
     /** Restaurant: the requests it has sent, with the admins' answers. */
@@ -96,6 +100,8 @@ public class CategoryRequestService {
         categoryRequest.setAdminNote(request.adminNote());
         categoryRequest.setResultId(resultId);
         CategoryRequest saved = categoryRequestRepository.save(categoryRequest);
+        log.info("Category request {} approved by admin {}: created {} {}", requestId, adminUid,
+                categoryRequest.getType(), resultId);
 
         notifyRestaurant(saved, "Category request approved", "\"" + finalName + "\" is now available.");
         return CategoryRequestResponse.from(saved);
@@ -109,6 +115,7 @@ public class CategoryRequestService {
         categoryRequest.setReviewedByUid(adminUid);
         categoryRequest.setAdminNote(request.adminNote());
         CategoryRequest saved = categoryRequestRepository.save(categoryRequest);
+        log.info("Category request {} rejected by admin {}", requestId, adminUid);
 
         notifyRestaurant(saved, "Category request declined",
                 "\"" + saved.getProposedName() + "\" wasn't added. Reason: " + request.adminNote());

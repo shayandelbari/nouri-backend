@@ -22,6 +22,7 @@ import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.RestaurantRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Postings (postings/{id}): a food item offered at a discount at one branch, until expiryDate.
@@ -31,6 +32,7 @@ import lombok.RequiredArgsConstructor;
  * so their repository is used directly (RestaurantService holds the rules for changing them).
  * Dates: DTOs use java.time.Instant, entities use Firestore's com.google.cloud.Timestamp (see toTimestamp).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PostingService {
@@ -153,6 +155,8 @@ public class PostingService {
         posting.setPublishedAt(Timestamp.now()); //Timestamp.now(): the current time
         Posting published = postingRepository.save(posting);
 
+        log.info("Posting {} published by restaurant {} at branch {} ({} in stock)", postingId, restaurantId,
+                posting.getBranchId(), posting.getInventory());
         favoriteNotifications.notifyFollowers(published); //in the background
         return PostingResponse.from(published);
     }
@@ -167,8 +171,11 @@ public class PostingService {
             throw new ConflictException("This posting can no longer be cancelled");
         }
 
+        Posting.PostingStatus previous = posting.getStatus();
         posting.setStatus(Posting.PostingStatus.CANCELLED);
-        return PostingResponse.from(postingRepository.save(posting));
+        PostingResponse response = PostingResponse.from(postingRepository.save(posting));
+        log.info("Posting {} cancelled by restaurant {} (was {})", postingId, restaurantId, previous);
+        return response;
     }
 
     /** All of the restaurant's postings, in every status. */

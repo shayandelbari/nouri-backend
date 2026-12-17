@@ -23,6 +23,7 @@ import com.shayanalejandra.nouri.service.identity.UserService;
 import com.shayanalejandra.nouri.service.notification.NotificationService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Restaurant profiles (restaurants/{uid}). The document id is the owner's uid, the same id as users/{uid}
@@ -30,6 +31,7 @@ import lombok.RequiredArgsConstructor;
  * Lifecycle, decided by admins: PENDING -> APPROVED or REJECTED; APPROVED -> SUSPENDED -> APPROVED again.
  * Only APPROVED restaurants are shown to clients and can publish postings (PostingService.publishPosting).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RestaurantService {
@@ -61,6 +63,7 @@ public class RestaurantService {
             Restaurant saved = restaurantRepository.create(uid, restaurant);
             //users/{uid}.profileComplete = true: from now on @RestaurantOnly endpoints let this account in
             userService.markProfileComplete(uid);
+            log.info("Restaurant {} created, waiting for approval", uid);
             return RestaurantResponse.from(saved);
         } catch (DocumentAlreadyExistsException e) {
             throw new ConflictException("A restaurant profile already exists for this user");
@@ -134,9 +137,11 @@ public class RestaurantService {
                 && restaurant.getStatus() != Restaurant.RestaurantStatus.SUSPENDED) {
             throw new ConflictException("Only pending or suspended restaurants can be approved");
         }
+        Restaurant.RestaurantStatus previous = restaurant.getStatus();
         restaurant.setStatus(Restaurant.RestaurantStatus.APPROVED);
         restaurant.setStatusReason(null);
         Restaurant saved = restaurantRepository.save(restaurant);
+        log.info("Restaurant {} approved (was {})", restaurantId, previous);
 
         notifyOwner(saved, NotificationType.RESTAURANT_APPROVED, "Restaurant approved",
                 saved.getName() + " is approved. You can now publish postings.");
@@ -153,6 +158,8 @@ public class RestaurantService {
         restaurant.setStatus(Restaurant.RestaurantStatus.REJECTED);
         restaurant.setStatusReason(request.reason());
         Restaurant saved = restaurantRepository.save(restaurant);
+        //The reason is free text: it's saved on the restaurant, not logged
+        log.info("Restaurant {} rejected", restaurantId);
 
         notifyOwner(saved, NotificationType.RESTAURANT_REJECTED, "Restaurant not approved",
                 saved.getName() + " wasn't approved. Reason: " + request.reason());
@@ -169,6 +176,7 @@ public class RestaurantService {
         restaurant.setStatus(Restaurant.RestaurantStatus.SUSPENDED);
         restaurant.setStatusReason(request.reason());
         Restaurant saved = restaurantRepository.save(restaurant);
+        log.info("Restaurant {} suspended", restaurantId);
 
         notifyOwner(saved, NotificationType.RESTAURANT_SUSPENDED, "Restaurant suspended",
                 saved.getName() + " is suspended. Reason: " + request.reason());

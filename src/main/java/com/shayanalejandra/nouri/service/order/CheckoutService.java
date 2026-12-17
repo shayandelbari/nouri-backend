@@ -25,6 +25,7 @@ import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Checkout: turns the client's cart into an order (transactions/{id}) in ONE Firestore transaction:
@@ -34,6 +35,7 @@ import lombok.RequiredArgsConstructor;
  * and it must be paid within orders.payment-timeout or OrderScheduler cancels it and gives the stock back.
  * A client has one order at a time: checkout is refused while another order is PENDING_PAYMENT or PAID.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CheckoutService {
@@ -150,6 +152,9 @@ public class CheckoutService {
         //Read back after the commit to get createdAt filled in by Firestore
         Transaction saved = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new FirestoreAccessException("Order " + transactionId + " was not saved", null));
+        //Ids and the amount only: the pickup code stays out of the logs
+        log.info("Order {} created by client {} at branch {} ({} cents)", transactionId, clientId, branchId,
+                saved.getTotal());
         return TransactionResponse.from(saved, true);
     }
 

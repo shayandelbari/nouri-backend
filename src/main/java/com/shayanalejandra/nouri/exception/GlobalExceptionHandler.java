@@ -28,6 +28,10 @@ import lombok.extern.slf4j.Slf4j;
  *
  * Extending ResponseEntityExceptionHandler also gives Spring's own errors the same format,
  * e.g. 400 for a failed @Valid check or unreadable JSON (like "role": "ADMIN").
+ *
+ * Logging: every 4xx is a log.warn with the reason ("409 You already have an order in progress"),
+ * every 5xx a log.error with the stack trace. The request itself (method, path, status, uid) is
+ * logged once by RequestLoggingFilter, so the two lines together say who got which error and why.
  */
 @Slf4j
 @RestControllerAdvice
@@ -35,11 +39,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail handleNotFound(NotFoundException e) {
+        log.warn("404 {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(ForbiddenException.class)
     public ProblemDetail handleForbidden(ForbiddenException e) {
+        log.warn("403 {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, e.getMessage());
     }
 
@@ -60,16 +66,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         String detail = hasRole && !hasProfile
                 ? "Create your profile first"
                 : "Your account can't do this";
+        //The authorities show which check failed (ROLE_x, PROFILE_COMPLETE); they hold no personal data
+        log.warn("403 {} (caller has {})", detail, caller != null ? caller.getAuthorities() : "no token");
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
     }
 
     @ExceptionHandler(ConflictException.class)
     public ProblemDetail handleConflict(ConflictException e) {
+        log.warn("409 {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
     @ExceptionHandler(BadRequestException.class)
     public ProblemDetail handleBadRequest(BadRequestException e) {
+        log.warn("400 {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
@@ -116,7 +126,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = e.getBody(); //Spring's 400 problem detail (status, title, instance)
         problem.setDetail("Some fields are missing or invalid");
         problem.setProperty("errors", errors);
+        //Field names and rule messages only ("must not be blank"), never the values that were sent
+        log.warn("400 Invalid fields: {}", errors);
 
         return handleExceptionInternal(e, problem, headers, status, request);
+    }
+
+    /**
+     * Every error Spring answers itself (ResponseEntityExceptionHandler) ends here, e.g. 400 for unreadable JSON,
+     * 405 for a wrong method, 404 for an unknown path. Logs it like our own errors, then answers as before.
+     * Logs the response's detail ("Failed to read request"), not the exception's message, which can quote the body.
+     * handleMethodArgumentNotValid has already logged its fields, so it's skipped here.
+     */
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception e, Object body, HttpHeaders headers,
+                                                             HttpStatusCode status, WebRequest request) {
+        if (!(e instanceof MethodArgumentNotValidException)) {
+            String detail = body instanceof ProblemDetail problem ? problem.getDetail() : e.getClass().getSimpleName();
+            if (status.is5xxServerError()) {
+                log.error("{} {}", status.value(), detail, e);
+            } else {
+                log.warn("{} {}", status.value(), detail);
+            }
+        }
+        return super.handleExceptionInternal(e, body, headers, status, request);
     }
 }
