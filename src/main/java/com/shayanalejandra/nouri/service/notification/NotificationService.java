@@ -34,18 +34,22 @@ public class NotificationService {
     private static final int MAX_PAGE_SIZE = 50;
 
     private final NotificationRepository notificationRepository;
+    private final PushService pushService;
 
     // ------------------------------------------------------------------ sending (called by other services)
 
     /**
-     * Adds a notification to a user's inbox. For events that can happen again for the same thing,
-     * e.g. a restaurant approved, suspended, then approved again.
+     * Adds a notification to a user's inbox, then pushes it to their devices. In that order: a push can't be
+     * taken back, so it must never announce something that wasn't saved.
+     * For events that can happen again for the same thing, e.g. a restaurant approved, suspended, then approved again.
      * Never throws: a failed notification must not break the order or review that caused it.
      */
     public void notify(String recipientUid, NotificationType type, String title, String body,
                        NotificationTarget target) {
         try {
-            notificationRepository.save(newNotification(recipientUid, type, title, body, target));
+            Notification saved = notificationRepository.save(
+                    newNotification(recipientUid, type, title, body, target));
+            pushService.push(saved);
         } catch (RuntimeException e) {
             log.error("Could not notify {} of {}", recipientUid, type, e);
         }
@@ -53,14 +57,15 @@ public class NotificationService {
 
     /**
      * Same as notify, but at most once per recipient + type + eventKey (e.g. the order's id), however often it's called.
-     * The document id is built from those three, and create() refuses an id that already exists,
-     * so a job that runs every minute still reminds a client only once. Never throws either.
+     * The document id is built from those three, and create() refuses an id that already exists
+     * (so nothing is pushed either): a job that runs every minute still reminds a client only once. Never throws either.
      */
     public void notifyOnce(String eventKey, String recipientUid, NotificationType type, String title, String body,
                            NotificationTarget target) {
         try {
-            notificationRepository.create(recipientUid + "_" + type.name() + "_" + eventKey,
+            Notification saved = notificationRepository.create(recipientUid + "_" + type.name() + "_" + eventKey,
                     newNotification(recipientUid, type, title, body, target));
+            pushService.push(saved);
         } catch (DocumentAlreadyExistsException e) {
             log.debug("{} was already notified of {} {}", recipientUid, type, eventKey);
         } catch (RuntimeException e) {

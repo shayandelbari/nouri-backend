@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -42,6 +43,8 @@ class NotificationServiceTest {
 
     @Mock
     private NotificationRepository notificationRepository;
+    @Mock
+    private PushService pushService;
 
     @InjectMocks
     private NotificationService notificationService;
@@ -70,6 +73,7 @@ class NotificationServiceTest {
 
         assertThatCode(() -> notificationService.notify(UID, NotificationType.NEW_ORDER, "t", "b", ORDER))
                 .doesNotThrowAnyException();
+        verifyNoInteractions(pushService); //not saved = not pushed
     }
 
     @Test
@@ -86,6 +90,17 @@ class NotificationServiceTest {
 
         assertThatCode(() -> notificationService.notifyOnce("o1", UID, NotificationType.PICKUP_ENDING_SOON,
                 "t", "b", ORDER)).doesNotThrowAnyException();
+        verifyNoInteractions(pushService); //no second push
+    }
+
+    @Test
+    void notify_pushesWhatWasSaved() {
+        Notification saved = notification(UID, false);
+        when(notificationRepository.save(any(Notification.class))).thenReturn(saved);
+
+        notificationService.notify(UID, NotificationType.NEW_ORDER, "t", "b", ORDER);
+
+        verify(pushService).push(saved);
     }
 
     // -- inbox --
