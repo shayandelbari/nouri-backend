@@ -45,15 +45,9 @@ public class RestaurantService {
     private final PostingRepository postingRepository;
     private final RestaurantCategoryService restaurantCategoryService;
     private final UserService userService;
-<<<<<<< HEAD
     private final StorageService storageService;
     private final NotificationService notificationService;
     private final ReportService reportService;
-=======
-    private final NotificationService notificationService;
-    private final ReportService reportService;
-    private final StorageService storageService;
->>>>>>> 4efe22ee90497470e237440841687aaa1074bb83
 
     /**
      * Creates the caller's restaurant, once, after POST /api/me with role RESTAURANT. It starts PENDING.
