@@ -78,8 +78,9 @@ class TransactionServiceTest {
     @BeforeEach
     void setUp() {
         transactionService = new TransactionService(transactionRepository, postingRepository, paymentService,
-                //payment timeout 15m, pickup window 30m, pickup reminder 30m
-                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30), Duration.ofMinutes(30)),
+                //payment timeout 15m, pickup window 30m (at least 15m), pickup reminder 30m
+                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30), Duration.ofMinutes(15),
+                        Duration.ofMinutes(30)),
                 new StripeProperties("sk_test_x", "whsec_x", "cad"),
                 orderNotifications);
     }
@@ -139,9 +140,9 @@ class TransactionServiceTest {
     }
 
     @Test
-    void startPayment_lessThanThePickupWindowLeft_isConflict() {
+    void startPayment_lessThanTheMinimumPickupWindowLeft_isConflict() {
         Transaction order = order(TransactionStatus.PENDING_PAYMENT);
-        order.setPickupEnd(timestampIn(20 * 60)); //latest pickup in 20 minutes: the 30m window doesn't fit
+        order.setPickupEnd(timestampIn(10 * 60)); //latest pickup in 10 minutes: less than the 15m minimum
         when(transactionRepository.findById("o1")).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> transactionService.startPayment("o1", CLIENT))
@@ -337,10 +338,23 @@ class TransactionServiceTest {
         verify(orderNotifications).orderConfirmed(order);
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
         assertThat(order.getPaidAt()).isNotNull();
-        //The pickup window starts with the payment: pickupEnd = paidAt + 30m
+        //The pickup window starts with the payment: pickupEnd = paidAt + 30m (no latest pickup on this order)
         assertThat(order.getPickupEnd().getSeconds() - order.getPaidAt().getSeconds()).isEqualTo(30 * 60);
         assertThat(order.getStripePaymentIntentId()).isEqualTo(PAYMENT);
         verify(transactionRepository).save(tx, order);
+    }
+
+    @Test
+    void markPaid_foodExpiresBeforeTheWindowEnds_pickupEndsAtTheExpiry() {
+        Transaction order = order(TransactionStatus.PENDING_PAYMENT);
+        com.google.cloud.Timestamp latestPickup = timestampIn(20 * 60); //expires in 20 minutes
+        order.setPickupEnd(latestPickup);
+        stubTransaction(order);
+
+        transactionService.markPaid("o1", PAYMENT, TOTAL, "cad");
+
+        assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
+        assertThat(order.getPickupEnd()).isEqualTo(latestPickup);
     }
 
     @Test

@@ -40,8 +40,8 @@ import lombok.extern.slf4j.Slf4j;
  * The order starts as PENDING_PAYMENT; the app then pays it with TransactionService.startPayment (Stripe),
  * and it must be paid within orders.payment-timeout or OrderScheduler cancels it and gives the stock back.
  * A client has one order at a time: checkout is refused while another order is PENDING_PAYMENT or PAID.
- * Pickup: once paid, the client has orders.pickup-window (30m) to pick it up, so checkout is refused when that
- * window wouldn't fit before the latest pickup (the earliest posting expiry, or the branch's closing time today).
+ * Pickup: once paid, the client has orders.pickup-window (30m) to pick it up, or less when the food expires or the
+ * branch closes first (the latest pickup). Checkout is refused with less than orders.min-pickup-window (15m) left.
  */
 @Slf4j
 @Service
@@ -137,7 +137,7 @@ public class CheckoutService {
                 }
             }
 
-            latestPickup = requireTimeToPickUp(latestPickup, branch);
+            LatestPickup latest = requireTimeToPickUp(latestPickup, branch);
 
             //Math.round: taxes are rounded to the nearest cent
             long gst = Math.round(subtotal * GST_RATE);
@@ -159,7 +159,8 @@ public class CheckoutService {
             order.setPickupCode(newPickupCode());
             //Until it's paid, pickupEnd is the latest pickup: startPayment checks the window still fits before it.
             //Once paid, TransactionService.markPaid replaces it with paidAt + orders.pickup-window
-            order.setPickupEnd(latestPickup);
+            order.setPickupEnd(latest.time());
+            order.setPickupLimit(latest.limit());
 
             // -- writes (sent together when the transaction commits) --
             postings.values().forEach(posting -> postingRepository.save(tx, posting));
@@ -176,24 +177,30 @@ public class CheckoutService {
         return TransactionResponse.from(saved, true);
     }
 
+    /** The latest the order can be picked up, and what sets it (the food's expiry or the branch's closing time) */
+    private record LatestPickup(Timestamp time, Transaction.PickupLimit limit) {
+    }
+
     /**
      * Help function: the latest pickup (the earliest posting expiry, or the branch's closing time today if it's
-     * sooner). 409 if the pickup window (30m) starting now wouldn't fit before it: with a closing time at 17:00,
-     * the last order is at 16:30. Shared with TransactionService.startPayment, through the order's pickupEnd.
+     * sooner). 409 if less than the minimum pickup window (15m) is left before it: with a closing time at 17:00,
+     * the last order is at 16:45. Shared with TransactionService.startPayment, through the order's pickupEnd.
      */
-    private Timestamp requireTimeToPickUp(Timestamp latestPickup, Branch branch) {
+    private LatestPickup requireTimeToPickUp(Timestamp earliestExpiry, Branch branch) {
         Instant now = Instant.now();
-        Instant latest = Instant.ofEpochSecond(latestPickup.getSeconds(), latestPickup.getNanos());
+        Instant latest = Instant.ofEpochSecond(earliestExpiry.getSeconds(), earliestExpiry.getNanos());
+        Transaction.PickupLimit limit = Transaction.PickupLimit.POSTING_EXPIRY;
         Instant closes = BranchHours.closesToday(branch, now);
         if (closes != null && closes.isBefore(latest)) {
             latest = closes;
+            limit = Transaction.PickupLimit.BRANCH_CLOSING;
         }
-        if (now.plus(orderProperties.pickupWindow()).isAfter(latest)) {
+        if (now.plus(orderProperties.minPickupWindow()).isAfter(latest)) {
             throw new ConflictException("Too late to order here today: pickup ends at " + TIME.format(latest)
                     + " and orders must be placed at least "
-                    + orderProperties.pickupWindow().toMinutes() + " minutes before");
+                    + orderProperties.minPickupWindow().toMinutes() + " minutes before");
         }
-        return Timestamp.ofTimeSecondsAndNanos(latest.getEpochSecond(), latest.getNano());
+        return new LatestPickup(Timestamp.ofTimeSecondsAndNanos(latest.getEpochSecond(), latest.getNano()), limit);
     }
 
     /** Help function: a random 6-digit code ("000000" to "999999") the client shows at pickup */

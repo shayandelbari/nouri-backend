@@ -255,8 +255,8 @@ public class TransactionService {
             Notification newOrder = null;
             if (transaction.getStatus() == TransactionStatus.PENDING_PAYMENT) {
                 transaction.setStatus(TransactionStatus.PAID);
-                //The pickup window starts now: orders.pickup-window (30m) to pick it up
-                transaction.setPickupEnd(pickupEndFrom(paidAt));
+                //The pickup window starts now: orders.pickup-window (30m), or until the latest pickup if sooner
+                transaction.setPickupEnd(pickupEndFrom(paidAt, transaction.getPickupEnd()));
                 newOrder = orderNotifications.recordNewOrder(tx, transaction);
             }
             transactionRepository.save(tx, transaction);
@@ -396,22 +396,29 @@ public class TransactionService {
 
     /**
      * Help function: an unpaid order's pickupEnd is its latest pickup (set by CheckoutService). 409 if paying now
-     * wouldn't leave the full pickup window (30m) before it. Not cancelled here: the payment timeout does it.
+     * would leave less than the minimum pickup window (15m) before it. Not cancelled here: the payment timeout does it.
      */
     private void requireTimeToPickUp(Transaction transaction) {
         if (transaction.getPickupEnd() == null) {
             return; //orders from before the pickup window existed
         }
         Instant latest = toInstant(transaction.getPickupEnd());
-        if (Instant.now().plus(orderProperties.pickupWindow()).isAfter(latest)) {
+        if (Instant.now().plus(orderProperties.minPickupWindow()).isAfter(latest)) {
             throw new ConflictException("Too late to pay: there wouldn't be "
-                    + orderProperties.pickupWindow().toMinutes() + " minutes left to pick it up");
+                    + orderProperties.minPickupWindow().toMinutes() + " minutes left to pick it up");
         }
     }
 
-    /** Help function: paidAt + orders.pickup-window, the deadline to pick up a paid order */
-    private Timestamp pickupEndFrom(Timestamp paidAt) {
+    /**
+     * Help function: the deadline to pick up a paid order. paidAt + orders.pickup-window, or the latest pickup
+     * (the food expires or the branch closes, set at checkout) when that comes first. latestPickup: null for
+     * orders from before it existed.
+     */
+    private Timestamp pickupEndFrom(Timestamp paidAt, Timestamp latestPickup) {
         Instant end = toInstant(paidAt).plus(orderProperties.pickupWindow());
+        if (latestPickup != null && toInstant(latestPickup).isBefore(end)) {
+            return latestPickup;
+        }
         return Timestamp.ofTimeSecondsAndNanos(end.getEpochSecond(), end.getNano());
     }
 

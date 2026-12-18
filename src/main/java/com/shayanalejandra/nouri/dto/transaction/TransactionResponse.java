@@ -27,6 +27,7 @@ public record TransactionResponse(
         Transaction.TransactionStatus status,
         String pickupCode,
         Instant pickupEnd,
+        Transaction.PickupLimit pickupLimit, //what ends pickup early: the food expires or the branch closes
         long refundedAmount,
         Instant paidAt,
         Instant pickedUpAt,
@@ -53,6 +54,7 @@ public record TransactionResponse(
                 transaction.getStatus(),
                 showPickupCode ? transaction.getPickupCode() : null,
                 toInstant(transaction.getPickupEnd()),
+                transaction.getPickupLimit(),
                 transaction.getRefundedAmount(),
                 toInstant(transaction.getPaidAt()),
                 toInstant(transaction.getPickedUpAt()),
