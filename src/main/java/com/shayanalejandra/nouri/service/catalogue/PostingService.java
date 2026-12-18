@@ -76,7 +76,7 @@ public class PostingService {
 
     /**
      * Edits a posting. Only DRAFT postings can be edited (409 otherwise):
-     * once published, clients may already have it in their cart.
+     * once published, clients may already have it in their cart. Its branch can never change (409).
      */
     public PostingResponse updatePosting(String postingId, PostingRequest request, String restaurantId) {
 
@@ -86,16 +86,19 @@ public class PostingService {
             throw new ConflictException("Only draft postings can be edited");
         }
 
-        //Same checks as create, since the draft may switch to another item or branch
+        //A posting stays at the branch it was made for: the food is physically there
+        if (!posting.getBranchId().equals(request.branchId())) {
+            throw new ConflictException("A posting can't be moved to another branch");
+        }
+
+        //Same check as create, since the draft may switch to another item
         FoodItem foodItem = foodItemService.getPostableFoodItem(request.foodItemId(), restaurantId);
-        Branch branch = branchService.getOwnedBranch(request.branchId(), restaurantId);
 
         if (request.price() >= foodItem.getRegularPrice()) {
             throw new ConflictException("The posting price must be lower than the regular price");
         }
 
         posting.setFoodItemId(foodItem.getId());
-        posting.setBranchId(branch.getId());
         posting.setOriginalPrice(foodItem.getRegularPrice());
         posting.setPrice(request.price());
         posting.setInventory(request.inventory());
