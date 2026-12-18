@@ -69,6 +69,32 @@ public class NotificationRepository extends FirestoreRepository<Notification> {
         }
     }
 
+    /** Deletes a user's whole inbox (used when the account is deleted). */
+    public void deleteAllByRecipientUid(String recipientUid) {
+        deleteAll(collection.whereEqualTo("recipientUid", recipientUid));
+    }
+
+    /** Deletes every notification whose expiresAt has passed. Returns how many. */
+    public int deleteExpired(Timestamp now) {
+        return deleteAll(collection.whereLessThan("expiresAt", now));
+    }
+
+    /** Help function: deletes everything a query finds, 500 at a time, so thousands are never loaded at once */
+    private int deleteAll(Query query) {
+        int deleted = 0;
+        List<QueryDocumentSnapshot> documents;
+        do {
+            documents = await(query.limit(MAX_WRITES_PER_BATCH).get()).getDocuments();
+            if (!documents.isEmpty()) {
+                WriteBatch batch = collection.getFirestore().batch();
+                documents.forEach(document -> batch.delete(document.getReference()));
+                await(batch.commit());
+                deleted += documents.size();
+            }
+        } while (documents.size() == MAX_WRITES_PER_BATCH); //a full page = there may be more
+        return deleted;
+    }
+
     /** Help function: the query for a user's unread notifications (two whereEqualTo = AND, no composite index needed) */
     private Query unreadOf(String recipientUid) {
         return collection.whereEqualTo("recipientUid", recipientUid).whereEqualTo("read", false);

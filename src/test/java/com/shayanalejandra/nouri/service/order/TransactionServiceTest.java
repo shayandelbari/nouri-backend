@@ -14,6 +14,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -77,7 +78,7 @@ class TransactionServiceTest {
     @BeforeEach
     void setUp() {
         transactionService = new TransactionService(transactionRepository, postingRepository, paymentService,
-                new OrderProperties(Duration.ofMinutes(15)),
+                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30)),
                 new StripeProperties("sk_test_x", "whsec_x", "cad"),
                 orderNotifications);
     }
@@ -408,6 +409,28 @@ class TransactionServiceTest {
         assertThat(late.getStatus()).isEqualTo(TransactionStatus.NO_SHOW);
         assertThat(onTime.getStatus()).isEqualTo(TransactionStatus.PAID);
         verifyNoInteractions(paymentService, postingRepository);
+    }
+
+    @Test
+    void remindPickups_onlyOrdersClosingSoon_thatWerentJustPaid() {
+        Transaction closingSoon = paidOrder();
+        closingSoon.setPaidAt(timestampIn(-2 * 3600));
+        closingSoon.setPickupEnd(timestampIn(20 * 60));
+        Transaction later = paidOrder();
+        later.setPickupEnd(timestampIn(2 * 3600));
+        Transaction justPaid = paidOrder();
+        justPaid.setPaidAt(timestampIn(-60)); //paid when pickup was already closing
+        justPaid.setPickupEnd(timestampIn(20 * 60));
+        Transaction closed = paidOrder();
+        closed.setPaidAt(timestampIn(-2 * 3600));
+        closed.setPickupEnd(timestampIn(-60)); //markNoShows handles it
+        when(transactionRepository.findAllByStatus(TransactionStatus.PAID))
+                .thenReturn(List.of(closingSoon, later, justPaid, closed));
+
+        transactionService.remindPickups();
+
+        verify(orderNotifications).pickupEndingSoon(closingSoon);
+        verifyNoMoreInteractions(orderNotifications);
     }
 
     @Test

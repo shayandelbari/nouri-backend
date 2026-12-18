@@ -345,6 +345,29 @@ public class TransactionService {
     }
 
     /**
+     * OrderScheduler: reminds the clients of PAID orders whose pickup closes within orders.pickup-reminder.
+     * Runs every minute, but each order is only reminded once (OrderNotifications.pickupEndingSoon).
+     * An order paid within that time is skipped: its client has just been told the deadline ("Order confirmed").
+     */
+    public void remindPickups() {
+        Instant now = Instant.now();
+
+        for (Transaction transaction : transactionRepository.findAllByStatus(TransactionStatus.PAID)) {
+            if (transaction.getPickupEnd() == null || transaction.getPaidAt() == null) {
+                continue;
+            }
+            Instant pickupEnd = toInstant(transaction.getPickupEnd());
+            Instant remindFrom = pickupEnd.minus(orderProperties.pickupReminder());
+
+            boolean closingSoon = !now.isBefore(remindFrom) && now.isBefore(pickupEnd);
+            boolean paidBefore = toInstant(transaction.getPaidAt()).isBefore(remindFrom);
+            if (closingSoon && paidBefore) {
+                orderNotifications.pickupEndingSoon(transaction);
+            }
+        }
+    }
+
+    /**
      * OrderScheduler: retries the refunds that failed (Stripe was down when a paid order was cancelled).
      * Those orders are CANCELLED, have paidAt, and refundedAmount is still 0. Returns how many were refunded.
      */
