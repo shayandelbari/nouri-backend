@@ -15,18 +15,24 @@ import com.shayanalejandra.nouri.exception.BadRequestException;
 import com.shayanalejandra.nouri.exception.GeocodingProviderException;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * The only class that talks to Google's Geocoding API: turns a typed address into a Place.
  * Done here and not in the apps, so the key stays on the server and nobody can send made-up coordinates.
  * Docs: https://developers.google.com/maps/documentation/geocoding/requests-geocoding
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class GeocodingService {
 
     private static final String NOT_FOUND =
-            "We couldn't find this address. Include the street number, city and postal code";
+            "We couldn't find this address in Montreal. Include the street number and postal code";
+    private static final String NOT_IN_MONTREAL = "This address isn't in Montreal. We're only available there for now";
+
+    /** Two corners around the island: south-west and north-east. Google looks here first, but not only here */
+    private static final String MONTREAL_AREA = "45.40,-73.98|45.71,-73.47";
 
     private final RestClient googleMapsClient; //created in GoogleMapsConfig
     private final GoogleMapsProperties googleMapsProperties;
@@ -34,7 +40,7 @@ public class GeocodingService {
     /**
      * The address as Google writes it ("2000 Rue Sainte-Catherine O, Montréal, QC H3H 2T2, Canada"), with its coordinates,
      * neighbourhood and street.
-     * 400 if Google can't find it in Canada, or only finds the area (a city, or a street without the number);
+     * 400 if it isn't in Montreal, or if Google can't find it or only finds the area (a city, or a street without the number);
      * 502 if Google doesn't answer or refuses the call.
      */
     public Place locate(String address) {
@@ -51,13 +57,28 @@ public class GeocodingService {
 
         Result best = response.results().getFirst(); //sorted by Google, best match first
         if (!isExact(best)) {
+            log.warn("Address refused. Google's best match: \"{}\" ({}, partial match: {})",
+                    best.formattedAddress(), best.geometry().locationType(), best.partialMatch());
             throw new BadRequestException(NOT_FOUND);
+        }
+        if (!isInMontreal(best)) {
+            log.warn("Address refused, not in Montreal: \"{}\"", best.formattedAddress());
+            throw new BadRequestException(NOT_IN_MONTREAL);
         }
         Point point = best.geometry().location();
         //Google's version is complete and spelled right; what was typed is only a fallback
         String cleanAddress = best.formattedAddress() != null ? best.formattedAddress() : address;
         Location location = new Location(cleanAddress, point.lat(), point.lng(), null); //geohash: not used yet
         return new Place(location, area(best), street(best));
+    }
+
+    /**
+     * Help function: every postal code on the island starts with H, and H7 is Laval.
+     * Checked here because Google can only be told to stay in a country or a postal code, not in a city
+     */
+    private static boolean isInMontreal(Result result) {
+        AddressPart postalCode = result.part("postal_code");
+        return postalCode != null && postalCode.longName().startsWith("H") && !postalCode.longName().startsWith("H7");
     }
 
     /** Help function: the smallest named area Google gives. Not every address has a neighbourhood, so the next best is used */
@@ -85,8 +106,8 @@ public class GeocodingService {
         GeocodeResponse response;
         try {
             response = googleMapsClient.get()
-                    .uri("/maps/api/geocode/json?address={address}&components={components}&key={key}",
-                            address, "country:CA", googleMapsProperties.apiKey())
+                    .uri("/maps/api/geocode/json?address={address}&components={components}&bounds={bounds}&key={key}",
+                            address, "country:CA", MONTREAL_AREA, googleMapsProperties.apiKey())
                     .retrieve() //throws RestClientException for a 4xx/5xx answer
                     .body(GeocodeResponse.class);
         } catch (RestClientException e) {
@@ -100,12 +121,16 @@ public class GeocodingService {
 
     /**
      * Help function: Google always tries to answer something, so a misspelled street can come back as "Montreal".
+     * If the answer has a street number, Google found a building. Otherwise (a mall, a market...),
      * location_type says how precise the point is:
      *   ROOFTOP, RANGE_INTERPOLATED: a building -> accepted
      *   GEOMETRIC_CENTER: the middle of something, like a mall or a street -> only if it matched the whole address
      *   APPROXIMATE: an area, like a city or postal code -> refused
      */
     private static boolean isExact(Result result) {
+        if (result.part("street_number") != null) {
+            return true;
+        }
         return switch (result.geometry().locationType()) {
             case "ROOFTOP", "RANGE_INTERPOLATED" -> true;
             case "GEOMETRIC_CENTER" -> !result.partialMatch();

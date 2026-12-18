@@ -6,6 +6,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -86,6 +88,29 @@ class GeocodingServiceTest {
     }
 
     @Test
+    void locate_numberFound_isAccepted_evenIfTheRestOnlyPartlyMatched() {
+        googleAnswers(result("GEOMETRIC_CENTER", true, part("2000", "street_number"), part("Rue Sainte-Catherine O", "route")));
+
+        assertThat(geocodingService.locate(ADDRESS).street()).isEqualTo("2000 Rue Sainte-Catherine O");
+    }
+
+    @Test
+    void locate_outsideMontreal_isRefused() {
+        googleAnswers(result("ROOFTOP", false).replace("H3H 2T2", "M5H 2N2")); //Toronto
+
+        assertThatThrownBy(() -> geocodingService.locate(ADDRESS))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("isn't in Montreal");
+    }
+
+    @Test
+    void locate_laval_isRefused() {
+        googleAnswers(result("ROOFTOP", false).replace("H3H 2T2", "H7T 1C8"));
+
+        assertThatThrownBy(() -> geocodingService.locate(ADDRESS)).isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
     void locate_nothingFound_isRefused() {
         googleAnswers("{ \"status\": \"ZERO_RESULTS\", \"results\": [] }");
 
@@ -122,7 +147,9 @@ class GeocodingServiceTest {
                 { "long_name": "%s", "short_name": "%s", "types": ["%s", "political"] }""".formatted(name, name, type);
     }
 
+    /** The postal code is always there; parts are the others */
     private static String result(String locationType, boolean partialMatch, String... parts) {
+        String allParts = String.join(",", Stream.concat(Stream.of(part("H3H 2T2", "postal_code")), Stream.of(parts)).toList());
         return """
                 { "status": "OK", "results": [ {
                     "formatted_address": "%s",
@@ -130,6 +157,6 @@ class GeocodingServiceTest {
                     "partial_match": %s,
                     "geometry": { "location": { "lat": 45.49, "lng": -73.58 }, "location_type": "%s" }
                 } ] }
-                """.formatted(GOOGLE_ADDRESS, String.join(",", parts), partialMatch, locationType);
+                """.formatted(GOOGLE_ADDRESS, allParts, partialMatch, locationType);
     }
 }
