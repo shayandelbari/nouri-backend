@@ -16,7 +16,7 @@ import com.shayanalejandra.nouri.entity.feedback.Report.ReportStatus;
 import com.shayanalejandra.nouri.repository.FirestoreRepository;
 import org.springframework.stereotype.Repository;
 
-/** The "reports" collection. One document per client and restaurant, see idFor. */
+/** The "reports" collection. One document per reported order, see idFor. */
 @Repository
 public class ReportRepository extends FirestoreRepository<Report> {
 
@@ -28,9 +28,9 @@ public class ReportRepository extends FirestoreRepository<Report> {
     }
 
     /**
-     * Document id for one client's report of one restaurant: a SHA-256 hash, i.e. a fingerprint of the two ids.
-     * The same client and restaurant always give the same id, so nobody can report a restaurant twice,
-     * but the uid can't be read from it. (Someone with database access and the list of all uids could still
+     * A SHA-256 hash, i.e. a fingerprint of the two ids. Used with (clientId, transactionId) as the document id:
+     * the same order always gives the same id, so nobody can report an order twice, but neither id can be read
+     * from it. Used with (clientId, restaurantId) as Report.reporterKey. (Someone with database access and the list of all uids could still
      * recompute the fingerprints and compare: this hides the author, it isn't perfect anonymity.)
      */
     public static String idFor(String clientId, String restaurantId) {

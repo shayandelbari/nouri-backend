@@ -27,4 +27,12 @@ public class ReviewRepository extends FirestoreRepository<Review> {
                 .filter(Objects::nonNull)
                 .toList();
     }
+
+    /** A client's reviews, in any status (so the app knows which orders it already reviewed). */
+    public List<Review> findAllByClientId(String clientId) {
+        return await(collection.whereEqualTo("clientId", clientId).get()).getDocuments().stream()
+                .map(document -> document.toObject(Review.class))
+                .filter(Objects::nonNull)
+                .toList();
+    }
 }
