@@ -113,6 +113,7 @@ public class TransactionService {
         Transaction transaction = findTransaction(transactionId);
         Ownership.requireClient(transaction.getClientId(), clientId, "order");
         requireStatus(transaction, TransactionStatus.PENDING_PAYMENT, "This order can't be paid anymore");
+        requireTimeToPickUp(transaction);
 
         PaymentIntent paymentIntent;
         if (transaction.getStripePaymentIntentId() != null) {
@@ -249,10 +250,13 @@ public class TransactionService {
             }
 
             transaction.setStripePaymentIntentId(paymentIntentId);
-            transaction.setPaidAt(Timestamp.now());
+            Timestamp paidAt = Timestamp.now();
+            transaction.setPaidAt(paidAt);
             Notification newOrder = null;
             if (transaction.getStatus() == TransactionStatus.PENDING_PAYMENT) {
                 transaction.setStatus(TransactionStatus.PAID);
+                //The pickup window starts now: orders.pickup-window (30m) to pick it up
+                transaction.setPickupEnd(pickupEndFrom(paidAt));
                 newOrder = orderNotifications.recordNewOrder(tx, transaction);
             }
             transactionRepository.save(tx, transaction);
@@ -389,6 +393,27 @@ public class TransactionService {
     }
 
     // ------------------------------------------------------------------ help functions
+
+    /**
+     * Help function: an unpaid order's pickupEnd is its latest pickup (set by CheckoutService). 409 if paying now
+     * wouldn't leave the full pickup window (30m) before it. Not cancelled here: the payment timeout does it.
+     */
+    private void requireTimeToPickUp(Transaction transaction) {
+        if (transaction.getPickupEnd() == null) {
+            return; //orders from before the pickup window existed
+        }
+        Instant latest = toInstant(transaction.getPickupEnd());
+        if (Instant.now().plus(orderProperties.pickupWindow()).isAfter(latest)) {
+            throw new ConflictException("Too late to pay: there wouldn't be "
+                    + orderProperties.pickupWindow().toMinutes() + " minutes left to pick it up");
+        }
+    }
+
+    /** Help function: paidAt + orders.pickup-window, the deadline to pick up a paid order */
+    private Timestamp pickupEndFrom(Timestamp paidAt) {
+        Instant end = toInstant(paidAt).plus(orderProperties.pickupWindow());
+        return Timestamp.ofTimeSecondsAndNanos(end.getEpochSecond(), end.getNano());
+    }
 
     /**
      * Help function: in one Firestore transaction, re-reads the order, runs requireAllowed on it (throws 403/409

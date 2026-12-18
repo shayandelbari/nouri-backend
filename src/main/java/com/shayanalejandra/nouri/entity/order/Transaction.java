@@ -32,7 +32,7 @@ public class Transaction extends BaseEntity {
         PENDING_PAYMENT, PAID, PICKED_UP, CANCELLED, REFUNDED, NO_SHOW
     }
     private String pickupCode;
-    private Timestamp pickupEnd; //deadline to pick up (from the posting's expiryDate)
+    private Timestamp pickupEnd; //unpaid: the latest pickup (posting expiry or closing time). Paid: paidAt + orders.pickup-window
     private long refundedAmount;
     private Timestamp paidAt;
     private Timestamp pickedUpAt; //when the pickup actually happened

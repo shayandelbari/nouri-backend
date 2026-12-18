@@ -12,7 +12,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,16 +24,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.shayanalejandra.nouri.config.OrderProperties;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
 import com.shayanalejandra.nouri.entity.order.Cart;
 import com.shayanalejandra.nouri.entity.order.CartItem;
 import com.shayanalejandra.nouri.entity.order.Transaction;
 import com.shayanalejandra.nouri.entity.restaurant.Branch;
+import com.shayanalejandra.nouri.entity.restaurant.SpecialHours;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
@@ -59,7 +64,6 @@ class CheckoutServiceTest {
     @Mock
     private UserService userService;
 
-    @InjectMocks
     private CheckoutService checkoutService;
 
     //Firestore's Transaction (not the order entity, which has the same simple name)
@@ -67,8 +71,13 @@ class CheckoutServiceTest {
 
     private Branch branch;
 
+    //Built by hand (not @InjectMocks): OrderProperties is a real value, not a mock
     @BeforeEach
     void setUp() {
+        //payment timeout 15m, pickup window 30m, pickup reminder 15m
+        checkoutService = new CheckoutService(cartRepository, postingRepository, transactionRepository,
+                branchRepository, new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30),
+                Duration.ofMinutes(15)));
         branch = new Branch();
         branch.setId(BRANCH);
         branch.setRestaurantId("restaurant-1");
@@ -127,6 +136,43 @@ class CheckoutServiceTest {
         verify(postingRepository, never()).save(eq(tx), any(Posting.class));
         verify(cartRepository, never()).deleteById(eq(tx), any());
         verify(transactionRepository, never()).save(eq(tx), any(Transaction.class));
+    }
+
+    @Test
+    void checkout_keepsTheLatestPickup_untilPaid() {
+        Posting posting = activePosting("p1", BRANCH, 5, null); //expires in 1 hour, no hours on the branch
+        stubCheckout(cart(BRANCH, new CartItem("p1", 1)), posting);
+        ArgumentCaptor<Transaction> order = ArgumentCaptor.forClass(Transaction.class);
+        when(transactionRepository.save(eq(tx), order.capture())).thenReturn("order-1");
+        when(transactionRepository.findById("order-1")).thenAnswer(invocation -> Optional.of(order.getValue()));
+
+        checkoutService.checkout(CLIENT);
+
+        assertThat(order.getValue().getPickupEnd()).isEqualTo(posting.getExpiryDate());
+    }
+
+    @Test
+    void checkout_postingExpiresWithinThePickupWindow_isConflict_andWritesNothing() {
+        Posting posting = activePosting("p1", BRANCH, 5, null);
+        posting.setExpiryDate(CartServiceTest.timestampIn(20 * 60)); //20 minutes left: less than the 30m window
+        stubCheckout(cart(BRANCH, new CartItem("p1", 1)), posting);
+
+        assertThatThrownBy(() -> checkoutService.checkout(CLIENT))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Too late");
+        verify(transactionRepository, never()).save(eq(tx), any(Transaction.class));
+    }
+
+    @Test
+    void checkout_branchClosedToday_isConflict() {
+        //A closed special day today (Montreal), even though the posting has an hour left
+        String today = LocalDate.now(ZoneId.of("America/Montreal")).toString();
+        branch.setSpecialHours(List.of(new SpecialHours(today, true, null, null, "Holiday")));
+        stubCheckout(cart(BRANCH, new CartItem("p1", 1)), activePosting("p1", BRANCH, 5, null));
+
+        assertThatThrownBy(() -> checkoutService.checkout(CLIENT))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Too late");
     }
 
     @Test

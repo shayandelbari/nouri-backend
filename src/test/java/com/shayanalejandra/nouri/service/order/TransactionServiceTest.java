@@ -78,7 +78,8 @@ class TransactionServiceTest {
     @BeforeEach
     void setUp() {
         transactionService = new TransactionService(transactionRepository, postingRepository, paymentService,
-                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30)),
+                //payment timeout 15m, pickup window 30m, pickup reminder 30m
+                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30), Duration.ofMinutes(30)),
                 new StripeProperties("sk_test_x", "whsec_x", "cad"),
                 orderNotifications);
     }
@@ -134,6 +135,18 @@ class TransactionServiceTest {
         when(transactionRepository.findById("o1")).thenReturn(Optional.of(order(TransactionStatus.PAID)));
 
         assertThatThrownBy(() -> transactionService.startPayment("o1", CLIENT)).isInstanceOf(ConflictException.class);
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void startPayment_lessThanThePickupWindowLeft_isConflict() {
+        Transaction order = order(TransactionStatus.PENDING_PAYMENT);
+        order.setPickupEnd(timestampIn(20 * 60)); //latest pickup in 20 minutes: the 30m window doesn't fit
+        when(transactionRepository.findById("o1")).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> transactionService.startPayment("o1", CLIENT))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Too late to pay");
         verifyNoInteractions(paymentService);
     }
 
@@ -324,6 +337,8 @@ class TransactionServiceTest {
         verify(orderNotifications).orderConfirmed(order);
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
         assertThat(order.getPaidAt()).isNotNull();
+        //The pickup window starts with the payment: pickupEnd = paidAt + 30m
+        assertThat(order.getPickupEnd().getSeconds() - order.getPaidAt().getSeconds()).isEqualTo(30 * 60);
         assertThat(order.getStripePaymentIntentId()).isEqualTo(PAYMENT);
         verify(transactionRepository).save(tx, order);
     }
