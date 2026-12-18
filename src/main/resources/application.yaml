@@ -5,7 +5,7 @@ spring:
     # Local secrets file, same idea as secrets/firebase-service-account.json (secrets/ is gitignored).
     # "optional:" = the app still starts without it (then the env vars below are used).
     # Values in this file override the ones in application.yaml.
-    import: optional:file:secrets/stripe.yaml
+    import: optional:file:secrets/application-secrets.yaml
   servlet:
     multipart:
       # POST /api/images: StorageService accepts images up to 5 MB. A bigger upload is refused
@@ -41,6 +41,11 @@ stripe:
   secret-key: ${STRIPE_SECRET_KEY:}
   webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
   currency: cad
+
+google-maps:
+  # Secret: never write it here. Set the env var (Google Cloud console > APIs & Services > Credentials).
+  # The project needs the Geocoding API enabled. Used by GeocodingService to find a branch's coordinates.
+  api-key: ${GOOGLE_MAPS_API_KEY:}
 
 logging:
   level:

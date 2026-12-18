@@ -107,6 +107,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "The image service is not available right now. Please try again.");
     }
 
+    /** Google Maps trouble: log the details for us, send the client a generic message (same as handlePaymentProvider). */
+    @ExceptionHandler(GeocodingProviderException.class)
+    public ProblemDetail handleGeocodingProvider(GeocodingProviderException e) {
+        log.error("Geocoding error: {}", e.getMessage(), e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "We can't check addresses right now. Please try again.");
+    }
+
     /** Database trouble: log the details for us, send the client a generic message. */
     @ExceptionHandler(FirestoreAccessException.class)
     public ProblemDetail handleFirestore(FirestoreAccessException e) {

@@ -11,11 +11,13 @@ import com.shayanalejandra.nouri.entity.restaurant.Branch;
 import com.shayanalejandra.nouri.entity.restaurant.Restaurant;
 import com.shayanalejandra.nouri.entity.restaurant.SpecialHours;
 import com.shayanalejandra.nouri.entity.restaurant.WorkingHours;
+import com.shayanalejandra.nouri.entity.shared.Location;
 import com.shayanalejandra.nouri.exception.ConflictException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
+import com.shayanalejandra.nouri.service.location.GeocodingService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -32,8 +34,9 @@ public class BranchService {
     private final BranchRepository branchRepository;
     private final PostingRepository postingRepository;
     private final RestaurantService restaurantService;
+    private final GeocodingService geocodingService;
 
-    /** Creates an OPEN branch for the caller's restaurant. 404 if the caller has no restaurant profile. */
+    /** Creates an OPEN branch for the caller's restaurant. 404 if the caller has no restaurant profile, 400 if its address isn't found. */
     public BranchResponse createBranch(String restaurantId, BranchRequest request) {
         Restaurant restaurant = restaurantService.getMyRestaurantEntity(restaurantId);
 
@@ -47,7 +50,7 @@ public class BranchService {
         return BranchResponse.from(branchRepository.save(branch));
     }
 
-    /** Replaces the editable fields of one of the caller's branches. 403 if it's another restaurant's. */
+    /** Replaces the editable fields of one of the caller's branches. 403 if it's another restaurant's, 400 if a new address isn't found. */
     public BranchResponse updateBranch(String branchId, BranchRequest request, String restaurantId) {
         Branch branch = getOwnedBranch(branchId, restaurantId);
         applyRequest(branch, request);
@@ -105,9 +108,9 @@ public class BranchService {
      * Help function: copies the request into the entity (shared by create and update).
      * LocalTime/LocalDate.toString() give "HH:mm" and "yyyy-MM-dd", the formats the entity stores
      */
-    private static void applyRequest(Branch branch, BranchRequest request) {
+    private void applyRequest(Branch branch, BranchRequest request) {
         branch.setName(request.name().trim());
-        branch.setLocation(request.location());
+        branch.setLocation(locate(branch, request.location().address().trim()));
         branch.setPhone(request.phone());
 
         //null list = no hours yet; map() turns each request record into the embedded entity
@@ -127,6 +130,19 @@ public class BranchService {
         //new ArrayList: toList() gives a read-only list, and the entity's lists should stay editable
         branch.setWorkingHours(new ArrayList<>(workingHours));
         branch.setSpecialHours(new ArrayList<>(specialHours));
+    }
+
+    /**
+     * Help function: the address with its coordinates.
+     * Every lookup is a paid call to Google, so an address that hasn't changed keeps the coordinates it has
+     */
+    private Location locate(Branch branch, String address) {
+        Location current = branch.getLocation(); //null for a new branch
+        if (current != null && current.getLat() != null && current.getLng() != null
+                && address.equals(current.getAddress())) {
+            return current;
+        }
+        return geocodingService.locate(address);
     }
 
     /** Help function: optional date/time -> its String, or null */

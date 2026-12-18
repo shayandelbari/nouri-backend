@@ -5,8 +5,6 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
-import com.shayanalejandra.nouri.entity.shared.Location;
-
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -21,8 +19,10 @@ public record BranchRequest(
         @NotBlank(message = "name is required")
         String name,
 
+        //@Valid also checks the fields inside it
+        @Valid
         @NotNull(message = "location is required")
-        Location location,
+        LocationRequest location,
 
         String phone,
 
@@ -33,6 +33,12 @@ public record BranchRequest(
         @Valid
         List<SpecialHoursRequest> specialHours
 ) {
+
+    /** Only the address: the server looks up the coordinates (GeocodingService). lat/lng in the request are ignored. */
+    public record LocationRequest(
+            @NotBlank(message = "address is required")
+            String address
+    ) {}
 
     /** One weekly opening slot. endTime before startTime = closes after midnight. */
     public record WorkingHoursRequest(
