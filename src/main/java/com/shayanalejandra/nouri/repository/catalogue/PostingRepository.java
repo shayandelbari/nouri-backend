@@ -3,6 +3,7 @@ package com.shayanalejandra.nouri.repository.catalogue;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import com.google.cloud.firestore.WriteBatch;
@@ -76,14 +77,24 @@ public class PostingRepository extends FirestoreRepository<Posting> {
                 .whereIn("status", List.of(Posting.PostingStatus.ACTIVE.name(), Posting.PostingStatus.SOLD_OUT.name()))
                 .get()).getDocuments();
 
-        for (int start = 0; start < documents.size(); start += MAX_WRITES_PER_BATCH) {
+        updateStatus(documents.stream().map(QueryDocumentSnapshot::getReference).toList(),
+                Posting.PostingStatus.CANCELLED);
+        return documents.size();
+    }
+
+    /** Marks these postings EXPIRED. Changes only the status field, like cancelAllOnSaleByRestaurantId. */
+    public void expireAllByIds(List<String> ids) {
+        updateStatus(ids.stream().map(collection::document).toList(), Posting.PostingStatus.EXPIRED);
+    }
+
+    /** Help function: writes one status to many postings, in batches of 500. */
+    private void updateStatus(List<DocumentReference> postings, Posting.PostingStatus status) {
+        for (int start = 0; start < postings.size(); start += MAX_WRITES_PER_BATCH) {
             WriteBatch batch = collection.getFirestore().batch();
-            documents.subList(start, Math.min(start + MAX_WRITES_PER_BATCH, documents.size()))
-                    .forEach(document -> batch.update(document.getReference(),
-                            "status", Posting.PostingStatus.CANCELLED.name()));
+            postings.subList(start, Math.min(start + MAX_WRITES_PER_BATCH, postings.size()))
+                    .forEach(posting -> batch.update(posting, "status", status.name()));
             await(batch.commit());
         }
-        return documents.size();
     }
 
     /** Find all of a restaurant's postings, in every status. */

@@ -182,6 +182,25 @@ public class PostingService {
         return response;
     }
 
+    /**
+     * ACTIVE postings past their expiry date -> EXPIRED. Called by PostingScheduler. Returns how many.
+     * Without this they'd stay ACTIVE forever, and BranchService would refuse to pause or close their branch.
+     * SOLD_OUT ones stay SOLD_OUT (they block nothing), and drafts stay drafts, so they can be given a new date.
+     */
+    public int expirePostings() {
+        Timestamp now = Timestamp.now();
+
+        List<String> expired = postingRepository.findAllByStatus(Posting.PostingStatus.ACTIVE).stream()
+                .filter(posting -> posting.getExpiryDate().compareTo(now) <= 0) //now or earlier
+                .map(Posting::getId)
+                .toList();
+
+        if (!expired.isEmpty()) {
+            postingRepository.expireAllByIds(expired);
+        }
+        return expired.size();
+    }
+
     /** All of the restaurant's postings, in every status. */
     public List<PostingResponse> getPostingsByResId(String restaurantId) {
         return postingRepository.findAllByRestaurantId(restaurantId).stream()
@@ -191,7 +210,7 @@ public class PostingService {
 
     /**
      * What clients see for a branch: ACTIVE postings whose expiry date hasn't passed
-     * (the expiry date is also checked here until the scheduled job that marks postings EXPIRED exists)
+     * (checked here too, because PostingScheduler only marks them EXPIRED every few minutes)
      */
     public List<PostingResponse> getActivePostingsByBranchId(String branchId) {
         Timestamp now = Timestamp.now();
