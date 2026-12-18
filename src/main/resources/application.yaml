@@ -60,6 +60,6 @@ orders:
   # An unpaid order (PENDING_PAYMENT) keeps its stock this long, then OrderScheduler cancels it.
   payment-timeout: 15m
   # Clients are reminded this long before their order's pickup closes.
-  pickup-reminder: 30m
+  pickup-reminder: 15m
   # How often OrderScheduler runs (unpaid timeouts, pickup reminders, no-shows, refund retries).
   job-interval: 1m

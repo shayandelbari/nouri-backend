@@ -43,6 +43,13 @@ public class ReviewController {
         return reviewService.getVisibleReviewsByRestaurantId(restaurantId);
     }
 
+    /** Admin: a restaurant's reviews in every status, HIDDEN ones included. */
+    @AdminOnly
+    @GetMapping("/restaurant/{restaurantId}/all")
+    public List<ReviewResponse> getAllRestaurantReviews(@PathVariable String restaurantId) {
+        return reviewService.getAllReviewsByRestaurantId(restaurantId);
+    }
+
     /** Client: its own reviews (any status), to know which orders were already reviewed. */
     @ClientOnly
     @GetMapping("/me")

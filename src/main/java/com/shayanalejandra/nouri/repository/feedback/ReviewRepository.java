@@ -28,6 +28,14 @@ public class ReviewRepository extends FirestoreRepository<Review> {
                 .toList();
     }
 
+    /** A restaurant's reviews in every status (admins also see the HIDDEN ones). */
+    public List<Review> findAllByRestaurantId(String restaurantId) {
+        return await(collection.whereEqualTo("restaurantId", restaurantId).get()).getDocuments().stream()
+                .map(document -> document.toObject(Review.class))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     /** A client's reviews, in any status (so the app knows which orders it already reviewed). */
     public List<Review> findAllByClientId(String clientId) {
         return await(collection.whereEqualTo("clientId", clientId).get()).getDocuments().stream()
