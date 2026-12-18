@@ -35,7 +35,7 @@ firebase:
   storage-bucket: ${FIREBASE_STORAGE_BUCKET:nouri-shayanalejandra.firebasestorage.app}
 
 stripe:
-  # Secrets: never write them here. Put them in secrets/stripe.yaml (imported above), or set the env vars
+  # Secrets: never write them here. Put them in secrets/application-secrets.yaml (imported above), or set the env vars
   # (Stripe dashboard > Developers > API keys / Webhooks).
   # Use test-mode keys (sk_test_...) while developing. "stripe listen" prints a whsec_ for local webhooks.
   secret-key: ${STRIPE_SECRET_KEY:}
