@@ -1,14 +1,19 @@
 package com.shayanalejandra.nouri.service.order;
 
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
 import com.google.cloud.Timestamp;
+import com.shayanalejandra.nouri.config.OrderProperties;
 import com.shayanalejandra.nouri.dto.transaction.TransactionResponse;
 import com.shayanalejandra.nouri.entity.catalogue.Posting;
 import com.shayanalejandra.nouri.entity.order.Cart;
@@ -23,6 +28,7 @@ import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
+import com.shayanalejandra.nouri.service.restaurant.BranchHours;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +40,8 @@ import lombok.extern.slf4j.Slf4j;
  * The order starts as PENDING_PAYMENT; the app then pays it with TransactionService.startPayment (Stripe),
  * and it must be paid within orders.payment-timeout or OrderScheduler cancels it and gives the stock back.
  * A client has one order at a time: checkout is refused while another order is PENDING_PAYMENT or PAID.
+ * Pickup: once paid, the client has orders.pickup-window (30m) to pick it up, or less when the food expires or the
+ * branch closes first (the latest pickup). Checkout is refused with less than orders.min-pickup-window (15m) left.
  */
 @Slf4j
 @Service
@@ -49,15 +57,21 @@ public class CheckoutService {
     //SecureRandom: unpredictable numbers, so pickup codes can't be guessed
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    //"17:00" in the error message, in the restaurant's time (same zone as OrderNotifications)
+    private static final DateTimeFormatter TIME =
+            DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(ZoneId.of("America/Montreal"));
+
     private final CartRepository cartRepository;
     private final PostingRepository postingRepository;
     private final TransactionRepository transactionRepository;
     private final BranchRepository branchRepository;
+    private final OrderProperties orderProperties;
 
     /**
      * Places the order for the caller's cart.
      * Fails if the client already has an unfinished order (409),
-     * there's no cart (404) or any posting can't be bought in its quantity anymore (409)
+     * there's no cart (404), any posting can't be bought in its quantity anymore (409),
+     * or it's too late to pick it up in time (409, see requireTimeToPickUp)
      */
     public TransactionResponse checkout(String clientId) {
         //One order at a time (checked before the Firestore transaction: a double click still can't
@@ -97,7 +111,8 @@ public class CheckoutService {
             // -- checks + snapshot --
             List<TransactionItem> items = new ArrayList<>();
             long subtotal = 0;
-            Timestamp pickupEnd = null;
+            //The latest the order can be picked up: the earliest expiry among its postings, then the closing time
+            Timestamp latestPickup = null;
 
             for (CartItem cartItem : cart.getItems()) {
                 Posting posting = postings.get(cartItem.getPostingId());
@@ -111,9 +126,8 @@ public class CheckoutService {
                         posting.getPrice(), posting.getOriginalPrice(), cartItem.getQuantity()));
                 subtotal += posting.getPrice() * cartItem.getQuantity();
 
-                //The order must be picked up before the earliest expiry date among its postings
-                if (pickupEnd == null || posting.getExpiryDate().compareTo(pickupEnd) < 0) {
-                    pickupEnd = posting.getExpiryDate();
+                if (latestPickup == null || posting.getExpiryDate().compareTo(latestPickup) < 0) {
+                    latestPickup = posting.getExpiryDate();
                 }
 
                 //Reserve the stock; the last unit sold makes the posting SOLD_OUT
@@ -122,6 +136,8 @@ public class CheckoutService {
                     posting.setStatus(Posting.PostingStatus.SOLD_OUT);
                 }
             }
+
+            LatestPickup latest = requireTimeToPickUp(latestPickup, branch);
 
             //Math.round: taxes are rounded to the nearest cent
             long gst = Math.round(subtotal * GST_RATE);
@@ -141,7 +157,10 @@ public class CheckoutService {
             order.setTotal(subtotal + gst + qst + PLATFORM_FEE);
             order.setStatus(Transaction.TransactionStatus.PENDING_PAYMENT);
             order.setPickupCode(newPickupCode());
-            order.setPickupEnd(pickupEnd);
+            //Until it's paid, pickupEnd is the latest pickup: startPayment checks the window still fits before it.
+            //Once paid, TransactionService.markPaid replaces it with paidAt + orders.pickup-window
+            order.setPickupEnd(latest.time());
+            order.setPickupLimit(latest.limit());
 
             // -- writes (sent together when the transaction commits) --
             postings.values().forEach(posting -> postingRepository.save(tx, posting));
@@ -156,6 +175,32 @@ public class CheckoutService {
         log.info("Order {} created by client {} at branch {} ({} cents)", transactionId, clientId, branchId,
                 saved.getTotal());
         return TransactionResponse.from(saved, true);
+    }
+
+    /** The latest the order can be picked up, and what sets it (the food's expiry or the branch's closing time) */
+    private record LatestPickup(Timestamp time, Transaction.PickupLimit limit) {
+    }
+
+    /**
+     * Help function: the latest pickup (the earliest posting expiry, or the branch's closing time today if it's
+     * sooner). 409 if less than the minimum pickup window (15m) is left before it: with a closing time at 17:00,
+     * the last order is at 16:45. Shared with TransactionService.startPayment, through the order's pickupEnd.
+     */
+    private LatestPickup requireTimeToPickUp(Timestamp earliestExpiry, Branch branch) {
+        Instant now = Instant.now();
+        Instant latest = Instant.ofEpochSecond(earliestExpiry.getSeconds(), earliestExpiry.getNanos());
+        Transaction.PickupLimit limit = Transaction.PickupLimit.POSTING_EXPIRY;
+        Instant closes = BranchHours.closesToday(branch, now);
+        if (closes != null && closes.isBefore(latest)) {
+            latest = closes;
+            limit = Transaction.PickupLimit.BRANCH_CLOSING;
+        }
+        if (now.plus(orderProperties.minPickupWindow()).isAfter(latest)) {
+            throw new ConflictException("Too late to order here today: pickup ends at " + TIME.format(latest)
+                    + " and orders must be placed at least "
+                    + orderProperties.minPickupWindow().toMinutes() + " minutes before");
+        }
+        return new LatestPickup(Timestamp.ofTimeSecondsAndNanos(latest.getEpochSecond(), latest.getNano()), limit);
     }
 
     /** Help function: a random 6-digit code ("000000" to "999999") the client shows at pickup */

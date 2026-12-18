@@ -86,6 +86,23 @@ public class ReviewService {
                 .toList();
     }
 
+    /** Admin: a restaurant's reviews in every status, so a HIDDEN review can still be read and shown again. */
+    public List<ReviewResponse> getAllReviewsByRestaurantId(String restaurantId) {
+        return reviewRepository.findAllByRestaurantId(restaurantId).stream()
+                .map(ReviewResponse::from)
+                .toList();
+    }
+
+    /**
+     * The caller's own reviews, in any status: the app uses their transactionId to hide
+     * "Review" on orders already reviewed.
+     */
+    public List<ReviewResponse> getMyReviews(String clientId) {
+        return reviewRepository.findAllByClientId(clientId).stream()
+                .map(ReviewResponse::from)
+                .toList();
+    }
+
     /** The restaurant answers one of its reviews (replaces any previous reply). 403 if it's another restaurant's. */
     public ReviewResponse replyToReview(String reviewId, ReviewReplyRequest request, String restaurantId) {
         Review review = findReview(reviewId);

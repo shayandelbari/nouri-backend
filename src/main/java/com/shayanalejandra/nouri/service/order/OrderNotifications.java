@@ -80,6 +80,14 @@ public class OrderNotifications {
                 target(order));
     }
 
+    /** Client: the order is still waiting and pickup closes soon. Safe to call every minute: it's sent once. */
+    public void pickupEndingSoon(Transaction order) {
+        notificationService.notifyOnce(order.getId(), order.getClientId(), NotificationType.PICKUP_ENDING_SOON,
+                "Pickup closes soon",
+                "Your order from " + order.getRestaurantName() + " is waiting for you" + pickupBy(order),
+                target(order));
+    }
+
     private static NotificationTarget target(Transaction order) {
         return new NotificationTarget(TargetType.ORDER, order.getId());
     }

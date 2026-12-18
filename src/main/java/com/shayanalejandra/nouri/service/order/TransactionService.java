@@ -113,6 +113,7 @@ public class TransactionService {
         Transaction transaction = findTransaction(transactionId);
         Ownership.requireClient(transaction.getClientId(), clientId, "order");
         requireStatus(transaction, TransactionStatus.PENDING_PAYMENT, "This order can't be paid anymore");
+        requireTimeToPickUp(transaction);
 
         PaymentIntent paymentIntent;
         if (transaction.getStripePaymentIntentId() != null) {
@@ -249,10 +250,13 @@ public class TransactionService {
             }
 
             transaction.setStripePaymentIntentId(paymentIntentId);
-            transaction.setPaidAt(Timestamp.now());
+            Timestamp paidAt = Timestamp.now();
+            transaction.setPaidAt(paidAt);
             Notification newOrder = null;
             if (transaction.getStatus() == TransactionStatus.PENDING_PAYMENT) {
                 transaction.setStatus(TransactionStatus.PAID);
+                //The pickup window starts now: orders.pickup-window (30m), or until the latest pickup if sooner
+                transaction.setPickupEnd(pickupEndFrom(paidAt, transaction.getPickupEnd()));
                 newOrder = orderNotifications.recordNewOrder(tx, transaction);
             }
             transactionRepository.save(tx, transaction);
@@ -345,6 +349,29 @@ public class TransactionService {
     }
 
     /**
+     * OrderScheduler: reminds the clients of PAID orders whose pickup closes within orders.pickup-reminder.
+     * Runs every minute, but each order is only reminded once (OrderNotifications.pickupEndingSoon).
+     * An order paid within that time is skipped: its client has just been told the deadline ("Order confirmed").
+     */
+    public void remindPickups() {
+        Instant now = Instant.now();
+
+        for (Transaction transaction : transactionRepository.findAllByStatus(TransactionStatus.PAID)) {
+            if (transaction.getPickupEnd() == null || transaction.getPaidAt() == null) {
+                continue;
+            }
+            Instant pickupEnd = toInstant(transaction.getPickupEnd());
+            Instant remindFrom = pickupEnd.minus(orderProperties.pickupReminder());
+
+            boolean closingSoon = !now.isBefore(remindFrom) && now.isBefore(pickupEnd);
+            boolean paidBefore = toInstant(transaction.getPaidAt()).isBefore(remindFrom);
+            if (closingSoon && paidBefore) {
+                orderNotifications.pickupEndingSoon(transaction);
+            }
+        }
+    }
+
+    /**
      * OrderScheduler: retries the refunds that failed (Stripe was down when a paid order was cancelled).
      * Those orders are CANCELLED, have paidAt, and refundedAmount is still 0. Returns how many were refunded.
      */
@@ -366,6 +393,34 @@ public class TransactionService {
     }
 
     // ------------------------------------------------------------------ help functions
+
+    /**
+     * Help function: an unpaid order's pickupEnd is its latest pickup (set by CheckoutService). 409 if paying now
+     * would leave less than the minimum pickup window (15m) before it. Not cancelled here: the payment timeout does it.
+     */
+    private void requireTimeToPickUp(Transaction transaction) {
+        if (transaction.getPickupEnd() == null) {
+            return; //orders from before the pickup window existed
+        }
+        Instant latest = toInstant(transaction.getPickupEnd());
+        if (Instant.now().plus(orderProperties.minPickupWindow()).isAfter(latest)) {
+            throw new ConflictException("Too late to pay: there wouldn't be "
+                    + orderProperties.minPickupWindow().toMinutes() + " minutes left to pick it up");
+        }
+    }
+
+    /**
+     * Help function: the deadline to pick up a paid order. paidAt + orders.pickup-window, or the latest pickup
+     * (the food expires or the branch closes, set at checkout) when that comes first. latestPickup: null for
+     * orders from before it existed.
+     */
+    private Timestamp pickupEndFrom(Timestamp paidAt, Timestamp latestPickup) {
+        Instant end = toInstant(paidAt).plus(orderProperties.pickupWindow());
+        if (latestPickup != null && toInstant(latestPickup).isBefore(end)) {
+            return latestPickup;
+        }
+        return Timestamp.ofTimeSecondsAndNanos(end.getEpochSecond(), end.getNano());
+    }
 
     /**
      * Help function: in one Firestore transaction, re-reads the order, runs requireAllowed on it (throws 403/409

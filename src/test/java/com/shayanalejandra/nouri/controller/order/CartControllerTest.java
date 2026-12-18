@@ -153,7 +153,7 @@ class CartControllerTest {
     private static TransactionResponse order(String id) {
         return new TransactionResponse(id, CLIENT, "restaurant-1", "branch-1", "Resto", "Downtown", List.of(),
                 1000, 50, 100, 0, 1150, Transaction.TransactionStatus.PENDING_PAYMENT, "123456",
-                null, 0, null, null, null, null, null);
+                null, null, 0, null, null, null, null, null);
     }
 
     /** A verified token for CLIENT, a client with a finished profile, like UserRoleConverter would produce. */

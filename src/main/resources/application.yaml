@@ -35,7 +35,7 @@ firebase:
   storage-bucket: ${FIREBASE_STORAGE_BUCKET:nouri-shayanalejandra.firebasestorage.app}
 
 stripe:
-  # Secrets: never write them here. Put them in secrets/stripe.yaml (imported above), or set the env vars
+  # Secrets: never write them here. Put them in secrets/application-secrets.yaml (imported above), or set the env vars
   # (Stripe dashboard > Developers > API keys / Webhooks).
   # Use test-mode keys (sk_test_...) while developing. "stripe listen" prints a whsec_ for local webhooks.
   secret-key: ${STRIPE_SECRET_KEY:}
@@ -59,5 +59,14 @@ logging:
 orders:
   # An unpaid order (PENDING_PAYMENT) keeps its stock this long, then OrderScheduler cancels it.
   payment-timeout: 15m
-  # How often OrderScheduler runs (unpaid timeouts, no-shows, refund retries).
+  # A paid order must be picked up within this long after the payment (sets the order's pickupEnd),
+  # or sooner when the food expires or the branch closes before that.
+  pickup-window: 30m
+  # The shortest pickup window allowed: ordering and paying are refused with less than this left
+  # before the food expires or the branch closes (closes at 17:00 -> last order at 16:45).
+  min-pickup-window: 15m
+  # Clients are reminded this long before their order's pickup closes (15m left of the 30m window).
+  # Skipped when the whole window is this short or shorter: the "Order confirmed" message already says the time.
+  pickup-reminder: 15m
+  # How often OrderScheduler runs (unpaid timeouts, pickup reminders, no-shows, refund retries).
   job-interval: 1m

@@ -118,7 +118,7 @@ class TransactionControllerTest {
     /** Help function: an order response with only the fields these tests read */
     private static TransactionResponse order(Transaction.TransactionStatus status) {
         return new TransactionResponse("o1", CLIENT, RESTAURANT, "branch-1", "Resto", "Downtown", List.of(),
-                1000, 50, 100, 0, 1150, status, null, null, 1150, null, null, null, "Cancelled by the restaurant", null);
+                1000, 50, 100, 0, 1150, status, null, null, null, 1150, null, null, null, "Cancelled by the restaurant", null);
     }
 
     /** A verified token for CLIENT, a client with a finished profile. */

@@ -129,6 +129,13 @@ public class NotificationService {
         notificationRepository.markAllReadByRecipientUid(uid);
     }
 
+    // ------------------------------------------------------------------ system (NotificationScheduler)
+
+    /** Deletes the notifications older than RETENTION. Returns how many. */
+    public int deleteExpired() {
+        return notificationRepository.deleteExpired(Timestamp.now());
+    }
+
     // ------------------------------------------------------------------ help functions
 
     /** Help function: the predictable id that makes a notification unique per recipient + type + event */

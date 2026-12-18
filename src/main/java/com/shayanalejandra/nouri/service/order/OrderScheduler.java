@@ -39,6 +39,8 @@ public class OrderScheduler {
         int expired = transactionService.expireUnpaidOrders();
         //PAID past pickupEnd -> NO_SHOW
         int noShows = transactionService.markNoShows();
+        //PAID and pickup closes soon -> remind the client (once per order)
+        transactionService.remindPickups();
         //CANCELLED + paid + not refunded yet (Stripe was down) -> refund
         //In case something went wrong, is gonna retry the refunds that didn't go through
         int refunds = transactionService.retryMissingRefunds();

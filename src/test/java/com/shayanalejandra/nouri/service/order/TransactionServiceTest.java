@@ -14,6 +14,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -77,7 +78,9 @@ class TransactionServiceTest {
     @BeforeEach
     void setUp() {
         transactionService = new TransactionService(transactionRepository, postingRepository, paymentService,
-                new OrderProperties(Duration.ofMinutes(15)),
+                //payment timeout 15m, pickup window 30m (at least 15m), pickup reminder 30m
+                new OrderProperties(Duration.ofMinutes(15), Duration.ofMinutes(30), Duration.ofMinutes(15),
+                        Duration.ofMinutes(30)),
                 new StripeProperties("sk_test_x", "whsec_x", "cad"),
                 orderNotifications);
     }
@@ -133,6 +136,18 @@ class TransactionServiceTest {
         when(transactionRepository.findById("o1")).thenReturn(Optional.of(order(TransactionStatus.PAID)));
 
         assertThatThrownBy(() -> transactionService.startPayment("o1", CLIENT)).isInstanceOf(ConflictException.class);
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void startPayment_lessThanTheMinimumPickupWindowLeft_isConflict() {
+        Transaction order = order(TransactionStatus.PENDING_PAYMENT);
+        order.setPickupEnd(timestampIn(10 * 60)); //latest pickup in 10 minutes: less than the 15m minimum
+        when(transactionRepository.findById("o1")).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> transactionService.startPayment("o1", CLIENT))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Too late to pay");
         verifyNoInteractions(paymentService);
     }
 
@@ -323,8 +338,23 @@ class TransactionServiceTest {
         verify(orderNotifications).orderConfirmed(order);
         assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
         assertThat(order.getPaidAt()).isNotNull();
+        //The pickup window starts with the payment: pickupEnd = paidAt + 30m (no latest pickup on this order)
+        assertThat(order.getPickupEnd().getSeconds() - order.getPaidAt().getSeconds()).isEqualTo(30 * 60);
         assertThat(order.getStripePaymentIntentId()).isEqualTo(PAYMENT);
         verify(transactionRepository).save(tx, order);
+    }
+
+    @Test
+    void markPaid_foodExpiresBeforeTheWindowEnds_pickupEndsAtTheExpiry() {
+        Transaction order = order(TransactionStatus.PENDING_PAYMENT);
+        com.google.cloud.Timestamp latestPickup = timestampIn(20 * 60); //expires in 20 minutes
+        order.setPickupEnd(latestPickup);
+        stubTransaction(order);
+
+        transactionService.markPaid("o1", PAYMENT, TOTAL, "cad");
+
+        assertThat(order.getStatus()).isEqualTo(TransactionStatus.PAID);
+        assertThat(order.getPickupEnd()).isEqualTo(latestPickup);
     }
 
     @Test
@@ -408,6 +438,28 @@ class TransactionServiceTest {
         assertThat(late.getStatus()).isEqualTo(TransactionStatus.NO_SHOW);
         assertThat(onTime.getStatus()).isEqualTo(TransactionStatus.PAID);
         verifyNoInteractions(paymentService, postingRepository);
+    }
+
+    @Test
+    void remindPickups_onlyOrdersClosingSoon_thatWerentJustPaid() {
+        Transaction closingSoon = paidOrder();
+        closingSoon.setPaidAt(timestampIn(-2 * 3600));
+        closingSoon.setPickupEnd(timestampIn(20 * 60));
+        Transaction later = paidOrder();
+        later.setPickupEnd(timestampIn(2 * 3600));
+        Transaction justPaid = paidOrder();
+        justPaid.setPaidAt(timestampIn(-60)); //paid when pickup was already closing
+        justPaid.setPickupEnd(timestampIn(20 * 60));
+        Transaction closed = paidOrder();
+        closed.setPaidAt(timestampIn(-2 * 3600));
+        closed.setPickupEnd(timestampIn(-60)); //markNoShows handles it
+        when(transactionRepository.findAllByStatus(TransactionStatus.PAID))
+                .thenReturn(List.of(closingSoon, later, justPaid, closed));
+
+        transactionService.remindPickups();
+
+        verify(orderNotifications).pickupEndingSoon(closingSoon);
+        verifyNoMoreInteractions(orderNotifications);
     }
 
     @Test

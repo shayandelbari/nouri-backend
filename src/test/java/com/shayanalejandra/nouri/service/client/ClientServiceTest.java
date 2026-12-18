@@ -31,6 +31,7 @@ import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.ClientRepository;
 import com.shayanalejandra.nouri.repository.client.FavoriteRepository;
+import com.shayanalejandra.nouri.repository.notification.NotificationRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
@@ -54,6 +55,8 @@ class ClientServiceTest {
     private CartRepository cartRepository;
     @Mock
     private FavoriteRepository favoriteRepository;
+    @Mock
+    private NotificationRepository notificationRepository;
 
     @InjectMocks
     private ClientService clientService;
@@ -103,9 +106,11 @@ class ClientServiceTest {
         clientService.deleteClientAccount(UID);
 
         //inOrder: the account and the Auth sign-in (deleteAccount) must go after everything else
-        InOrder order = inOrder(cartRepository, favoriteRepository, clientRepository, userService);
+        InOrder order = inOrder(cartRepository, favoriteRepository, notificationRepository, clientRepository,
+                userService);
         order.verify(cartRepository).deleteById(UID);
         order.verify(favoriteRepository).deleteAllByClientId(UID);
+        order.verify(notificationRepository).deleteAllByRecipientUid(UID);
         order.verify(clientRepository).deleteById(UID);
         order.verify(userService).deleteAccount(UID);
     }
@@ -116,7 +121,7 @@ class ClientServiceTest {
         when(transactionRepository.existsOpenByClientId(UID)).thenReturn(true);
 
         assertThatThrownBy(() -> clientService.deleteClientAccount(UID)).isInstanceOf(ConflictException.class);
-        verifyNoInteractions(cartRepository, favoriteRepository);
+        verifyNoInteractions(cartRepository, favoriteRepository, notificationRepository);
         verify(clientRepository, never()).deleteById(anyString());
         verify(userService, never()).deleteAccount(anyString());
     }

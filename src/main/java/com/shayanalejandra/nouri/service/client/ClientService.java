@@ -14,6 +14,7 @@ import com.shayanalejandra.nouri.exception.ForbiddenException;
 import com.shayanalejandra.nouri.exception.NotFoundException;
 import com.shayanalejandra.nouri.repository.client.ClientRepository;
 import com.shayanalejandra.nouri.repository.client.FavoriteRepository;
+import com.shayanalejandra.nouri.repository.notification.NotificationRepository;
 import com.shayanalejandra.nouri.repository.order.CartRepository;
 import com.shayanalejandra.nouri.repository.order.TransactionRepository;
 import com.shayanalejandra.nouri.service.identity.UserService;
@@ -33,10 +34,11 @@ public class ClientService {
 
     private final ClientRepository clientRepository;
     private final UserService userService;
-    //Used by deleteClientAccount only: the open-orders check, and removing the client's cart and favorites
+    //Used by deleteClientAccount only: the open-orders check, and removing the client's cart, favorites and notifications
     private final TransactionRepository transactionRepository;
     private final CartRepository cartRepository;
     private final FavoriteRepository favoriteRepository;
+    private final NotificationRepository notificationRepository;
 
     /**
      * Creates the caller's profile, once, after POST /api/me with role CLIENT.
@@ -89,8 +91,8 @@ public class ClientService {
     }
 
     /**
-     * Deletes the caller's whole client account: carts/{uid}, its favorites, clients/{uid}, users/{uid}
-     * and finally the Firebase Auth account (UserService.deleteAccount).
+     * Deletes the caller's whole client account: carts/{uid}, its favorites and notifications,
+     * clients/{uid}, users/{uid} and finally the Firebase Auth account (UserService.deleteAccount).
      * Kept on purpose: transactions (restaurants' order history and tax records) and reviews.
      * They keep the clientId, which then points to no profile: show their author as "Deleted user".
      * Reports are kept too, but never hold a clientId.
@@ -116,8 +118,9 @@ public class ClientService {
         //and CartService/FavoriteService are for clients that still have their profile (@ClientOnly endpoints)
         cartRepository.deleteById(uid); //carts/{uid}: one cart per client
         favoriteRepository.deleteAllByClientId(uid);
+        notificationRepository.deleteAllByRecipientUid(uid);
         clientRepository.deleteById(uid);
-        log.info("Client {} data deleted (cart, favorites, profile)", uid);
+        log.info("Client {} data deleted (cart, favorites, notifications, profile)", uid);
 
         //Last: users/{uid}, then the sign-in account (logs "Account ... deleted" when done)
         userService.deleteAccount(uid);
