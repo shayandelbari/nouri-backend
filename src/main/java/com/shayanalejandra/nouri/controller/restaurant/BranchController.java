@@ -63,7 +63,7 @@ public class BranchController {
         return ResponseEntity.created(URI.create("/api/branches/" + created.id())).body(created);
     }
 
-    /** Owner: replaces name, location, phone and hours. */
+    /** Owner: replaces location, phone and hours. A new address also renames the branch. */
     @RestaurantOnly
     @PutMapping("/{id}")
     public BranchResponse updateBranch(@CurrentUid String uid, @PathVariable String id,

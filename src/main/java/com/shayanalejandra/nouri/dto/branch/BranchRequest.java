@@ -12,13 +12,11 @@ import jakarta.validation.constraints.NotNull;
 /**
  * Restaurant creates or edits one of its branches.
  * No restaurantId, restaurantName or status: they come from the caller's restaurant, and status has its own endpoints.
+ * No name either: the server names the branch after its neighbourhood (BranchService).
  * Times and dates arrive as java.time types ("09:00", "2026-12-24"), so a bad format is a 400 here,
  * and the service stores them as Strings (Firestore can't store LocalTime/LocalDate).
  */
 public record BranchRequest(
-        @NotBlank(message = "name is required")
-        String name,
-
         //@Valid also checks the fields inside it
         @Valid
         @NotNull(message = "location is required")

@@ -38,8 +38,37 @@ class GeocodingServiceTest {
     void locate_building_returnsItsCoordinates_andTheAddressAsGoogleWritesIt() {
         googleAnswers(result("ROOFTOP", false));
 
-        assertThat(geocodingService.locate(ADDRESS)).isEqualTo(new Location(GOOGLE_ADDRESS, 45.49, -73.58, null));
+        assertThat(geocodingService.locate(ADDRESS).location())
+                .isEqualTo(new Location(GOOGLE_ADDRESS, 45.49, -73.58, null));
         google.verify();
+    }
+
+    @Test
+    void locate_givesTheNeighbourhoodBeforeTheBorough_andTheStreet() {
+        googleAnswers(result("ROOFTOP", false, part("2000", "street_number"), part("Rue Sainte-Catherine O", "route"),
+                part("Shaughnessy Village", "neighborhood"), part("Ville-Marie", "sublocality"), part("Montréal", "locality")));
+
+        Place place = geocodingService.locate(ADDRESS);
+
+        assertThat(place.area()).isEqualTo("Shaughnessy Village");
+        assertThat(place.street()).isEqualTo("2000 Rue Sainte-Catherine O");
+    }
+
+    @Test
+    void locate_withoutANeighbourhood_givesTheBorough() {
+        googleAnswers(result("ROOFTOP", false, part("Montréal", "locality"), part("Ville-Marie", "sublocality")));
+
+        assertThat(geocodingService.locate(ADDRESS).area()).isEqualTo("Ville-Marie");
+    }
+
+    @Test
+    void locate_withoutAnyParts_givesNoAreaOrStreet() {
+        googleAnswers(result("ROOFTOP", false));
+
+        Place place = geocodingService.locate(ADDRESS);
+
+        assertThat(place.area()).isNull();
+        assertThat(place.street()).isNull();
     }
 
     @Test
@@ -88,13 +117,19 @@ class GeocodingServiceTest {
         google.expect(queryParam("key", "test-key")).andRespond(answer);
     }
 
-    private static String result(String locationType, boolean partialMatch) {
+    private static String part(String name, String type) {
+        return """
+                { "long_name": "%s", "short_name": "%s", "types": ["%s", "political"] }""".formatted(name, name, type);
+    }
+
+    private static String result(String locationType, boolean partialMatch, String... parts) {
         return """
                 { "status": "OK", "results": [ {
                     "formatted_address": "%s",
+                    "address_components": [%s],
                     "partial_match": %s,
                     "geometry": { "location": { "lat": 45.49, "lng": -73.58 }, "location_type": "%s" }
                 } ] }
-                """.formatted(GOOGLE_ADDRESS, partialMatch, locationType);
+                """.formatted(GOOGLE_ADDRESS, String.join(",", parts), partialMatch, locationType);
     }
 }

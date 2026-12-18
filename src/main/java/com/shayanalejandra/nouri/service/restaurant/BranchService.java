@@ -18,6 +18,7 @@ import com.shayanalejandra.nouri.security.Ownership;
 import com.shayanalejandra.nouri.repository.catalogue.PostingRepository;
 import com.shayanalejandra.nouri.repository.restaurant.BranchRepository;
 import com.shayanalejandra.nouri.service.location.GeocodingService;
+import com.shayanalejandra.nouri.service.location.Place;
 
 import lombok.RequiredArgsConstructor;
 
@@ -25,6 +26,7 @@ import lombok.RequiredArgsConstructor;
  * Branches (branches/{id}): the places where a restaurant's food is picked up.
  * restaurantId is always the caller's uid from the verified token, so a restaurant only changes its own branches.
  * Branches are never deleted (postings and orders point at them): they're CLOSED instead.
+ * Nobody types a branch's name: it comes from its address, like "Mile End". Apps show "{restaurantName} - {name}".
  * Status: OPEN <-> TEMPORARILY_CLOSED, and CLOSED (permanent, can be reopened by the owner).
  */
 @Service
@@ -109,8 +111,7 @@ public class BranchService {
      * LocalTime/LocalDate.toString() give "HH:mm" and "yyyy-MM-dd", the formats the entity stores
      */
     private void applyRequest(Branch branch, BranchRequest request) {
-        branch.setName(request.name().trim());
-        branch.setLocation(locate(branch, request.location().address().trim()));
+        applyAddress(branch, request.location().address().trim());
         branch.setPhone(request.phone());
 
         //null list = no hours yet; map() turns each request record into the embedded entity
@@ -133,16 +134,33 @@ public class BranchService {
     }
 
     /**
-     * Help function: the address with its coordinates.
-     * Every lookup is a paid call to Google, so an address that hasn't changed keeps the coordinates it has
+     * Help function: sets the address with its coordinates, and the name that comes from it.
+     * Every lookup is a paid call to Google, so an address that hasn't changed keeps its coordinates and name
      */
-    private Location locate(Branch branch, String address) {
+    private void applyAddress(Branch branch, String address) {
         Location current = branch.getLocation(); //null for a new branch
         if (current != null && current.getLat() != null && current.getLng() != null
                 && address.equals(current.getAddress())) {
-            return current;
+            return;
         }
-        return geocodingService.locate(address);
+        Place place = geocodingService.locate(address);
+        branch.setLocation(place.location());
+        branch.setName(nameFor(branch, place));
+    }
+
+    /**
+     * Help function: "Mile End". If the restaurant already has a branch called that, the street is added:
+     * "Mile End (5000 Boul. Saint-Laurent)". Without an area it's the street, and without both, the whole address
+     */
+    private String nameFor(Branch branch, Place place) {
+        if (place.area() == null) {
+            return place.street() != null ? place.street() : place.location().getAddress();
+        }
+        boolean taken = branchRepository.findAllByRestaurantId(branch.getRestaurantId()).stream()
+                .filter(other -> !other.getId().equals(branch.getId())) //not itself, when editing
+                .anyMatch(other -> place.area().equalsIgnoreCase(other.getName()));
+
+        return taken && place.street() != null ? place.area() + " (" + place.street() + ")" : place.area();
     }
 
     /** Help function: optional date/time -> its String, or null */
