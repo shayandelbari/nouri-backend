@@ -30,7 +30,7 @@ public class GeocodingService {
     private final GoogleMapsProperties googleMapsProperties;
 
     /**
-     * The address with its coordinates. The address stays as it was typed.
+     * The address as Google writes it ("2000 Rue Sainte-Catherine O, Montréal, QC H3H 2T2, Canada"), with its coordinates.
      * 400 if Google can't find it in Canada, or only finds the area (a city, or a street without the number);
      * 502 if Google doesn't answer or refuses the call.
      */
@@ -51,7 +51,9 @@ public class GeocodingService {
             throw new BadRequestException(NOT_FOUND);
         }
         Point point = best.geometry().location();
-        return new Location(address, point.lat(), point.lng(), null); //geohash: not used yet
+        //Google's version is complete and spelled right; what was typed is only a fallback
+        String cleanAddress = best.formattedAddress() != null ? best.formattedAddress() : address;
+        return new Location(cleanAddress, point.lat(), point.lng(), null); //geohash: not used yet
     }
 
     /** Help function: the HTTP call. {address} and the others are filled in and escaped by RestClient */
@@ -96,6 +98,7 @@ public class GeocodingService {
     ) {}
 
     record Result(
+            @JsonProperty("formatted_address") String formattedAddress,
             Geometry geometry,
             @JsonProperty("partial_match") Boolean partial //missing (null) when the whole address matched
     ) {

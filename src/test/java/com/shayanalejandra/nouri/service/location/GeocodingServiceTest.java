@@ -22,6 +22,7 @@ import com.shayanalejandra.nouri.exception.GeocodingProviderException;
 class GeocodingServiceTest {
 
     private static final String ADDRESS = "2000 rue Sainte-Catherine O, Montreal";
+    private static final String GOOGLE_ADDRESS = "2000 Rue Sainte-Catherine O, Montréal, QC H3H 2T2, Canada";
 
     private MockRestServiceServer google;
     private GeocodingService geocodingService;
@@ -34,10 +35,10 @@ class GeocodingServiceTest {
     }
 
     @Test
-    void locate_building_returnsItsCoordinates_andTheAddressAsTyped() {
+    void locate_building_returnsItsCoordinates_andTheAddressAsGoogleWritesIt() {
         googleAnswers(result("ROOFTOP", false));
 
-        assertThat(geocodingService.locate(ADDRESS)).isEqualTo(new Location(ADDRESS, 45.49, -73.58, null));
+        assertThat(geocodingService.locate(ADDRESS)).isEqualTo(new Location(GOOGLE_ADDRESS, 45.49, -73.58, null));
         google.verify();
     }
 
@@ -90,10 +91,10 @@ class GeocodingServiceTest {
     private static String result(String locationType, boolean partialMatch) {
         return """
                 { "status": "OK", "results": [ {
-                    "formatted_address": "ignored",
+                    "formatted_address": "%s",
                     "partial_match": %s,
                     "geometry": { "location": { "lat": 45.49, "lng": -73.58 }, "location_type": "%s" }
                 } ] }
-                """.formatted(partialMatch, locationType);
+                """.formatted(GOOGLE_ADDRESS, partialMatch, locationType);
     }
 }
