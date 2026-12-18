@@ -1,6 +1,11 @@
 spring:
   application:
     name: nouri
+  config:
+    # Local secrets file, same idea as secrets/firebase-service-account.json (secrets/ is gitignored).
+    # "optional:" = the app still starts without it (then the env vars below are used).
+    # Values in this file override the ones in application.yaml.
+    import: optional:file:secrets/stripe.yaml
   servlet:
     multipart:
       # POST /api/images: StorageService accepts images up to 5 MB. A bigger upload is refused
@@ -30,7 +35,8 @@ firebase:
   storage-bucket: ${FIREBASE_STORAGE_BUCKET:nouri-shayanalejandra.firebasestorage.app}
 
 stripe:
-  # Secrets: never write them here. Set the env vars (Stripe dashboard > Developers > API keys / Webhooks).
+  # Secrets: never write them here. Put them in secrets/stripe.yaml (imported above), or set the env vars
+  # (Stripe dashboard > Developers > API keys / Webhooks).
   # Use test-mode keys (sk_test_...) while developing. "stripe listen" prints a whsec_ for local webhooks.
   secret-key: ${STRIPE_SECRET_KEY:}
   webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
