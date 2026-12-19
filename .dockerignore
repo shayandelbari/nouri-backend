@@ -1,0 +1,15 @@
+# Files Docker must not copy into the build.
+
+# Secrets: never inside an image
+secrets/
+*firebase-adminsdk*.json
+*service-account*.json
+.env
+.env.*
+
+# Not needed to build the app
+.git
+.idea
+.vscode
+target/
+HELP.md
