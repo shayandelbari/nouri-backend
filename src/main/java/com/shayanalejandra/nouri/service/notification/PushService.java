@@ -2,6 +2,7 @@ package com.shayanalejandra.nouri.service.notification;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Function;
 
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -44,27 +45,45 @@ public class PushService {
      */
     @Async("applicationTaskExecutor") //Spring Boot's own thread pool
     public void push(Notification notification) {
+        send(notification.getRecipientUid(), notification.getType().name(),
+                deviceId -> toMessage(notification, deviceId));
+    }
+
+    /**
+     * Tells the user's phones to load the open screen again, without showing anything: something changed that the user
+     * did itself on another device (e.g. the restaurant confirmed a pickup on the website). Never throws either.
+     */
+    @Async("applicationTaskExecutor")
+    public void pushRefresh(String uid) {
+        send(uid, "REFRESH", PushService::toRefreshMessage);
+    }
+
+    /** Help function: one message per device of this user. "what" is only for the logs */
+    private void send(String uid, String what, Function<String, Message> messageFor) {
         try {
-            List<String> deviceIds = userRepository.findById(notification.getRecipientUid())
+            List<String> deviceIds = userRepository.findById(uid)
                     .map(User::getDeviceIds)
                     .orElse(List.of());
             if (deviceIds.isEmpty()) {
-                return; //e.g. only uses the website
+                log.info("{} not pushed: user {} has no phone registered", what, uid); //e.g. only uses the website
+                return;
             }
 
-            List<Message> messages = deviceIds.stream()
-                    .map(deviceId -> toMessage(notification, deviceId))
-                    .toList();
+            List<Message> messages = deviceIds.stream().map(messageFor).toList();
             //One answer per message, in the same order
             List<SendResponse> responses = firebaseMessaging.sendEach(messages).getResponses();
 
+            int sent = 0;
             for (int i = 0; i < responses.size(); i++) {
-                if (!responses.get(i).isSuccessful()) {
-                    handleFailure(notification, deviceIds.get(i), responses.get(i).getException());
+                if (responses.get(i).isSuccessful()) {
+                    sent++;
+                } else {
+                    handleFailure(uid, what, deviceIds.get(i), responses.get(i).getException());
                 }
             }
+            log.info("{} pushed to {} of {} phones of user {}", what, sent, deviceIds.size(), uid);
         } catch (FirebaseMessagingException | RuntimeException e) {
-            log.error("Could not push notification {}", notification.getId(), e);
+            log.error("Could not push {} to user {}", what, uid, e);
         }
     }
 
@@ -73,11 +92,12 @@ public class PushService {
      * Any other error is only logged. INVALID_ARGUMENT too: it can also mean our message is wrong,
      * and then removing the device would unregister everybody
      */
-    private void handleFailure(Notification notification, String deviceId, FirebaseMessagingException error) {
+    private void handleFailure(String uid, String what, String deviceId, FirebaseMessagingException error) {
         if (error.getMessagingErrorCode() == MessagingErrorCode.UNREGISTERED) {
-            userRepository.removeDevice(notification.getRecipientUid(), deviceId);
+            log.info("FCM doesn't know a phone of user {} anymore: forgotten until the app opens again", uid);
+            userRepository.removeDevice(uid, deviceId);
         } else {
-            log.warn("FCM refused notification {} for one device: {} {}", notification.getId(),
+            log.warn("FCM refused {} for one phone of user {}: {} {}", what, uid,
                     error.getMessagingErrorCode(), error.getMessage());
         }
     }
@@ -111,10 +131,25 @@ public class PushService {
                 .build();
     }
 
+    /**
+     * Help function: a message without a "notification" part, so Android shows nothing. Only the open app gets it
+     * (NouriMessagingService). Useless a minute later: a screen loads its own content when it opens
+     */
+    private static Message toRefreshMessage(String deviceId) {
+        return Message.builder()
+                .setFid(deviceId)
+                .putData("refresh", "true")
+                .setAndroidConfig(AndroidConfig.builder()
+                        .setTtl(Duration.ofMinutes(1).toMillis())
+                        .build())
+                .build();
+    }
+
     /** Help function: the Android channel of each type. A switch so adding a type without handling it won't compile. */
     static String channelOf(NotificationType type) {
         return switch (type) {
-            case NEW_ORDER, ORDER_CONFIRMED, ORDER_CANCELLED, ORDER_REFUNDED, PICKUP_ENDING_SOON -> ORDERS_CHANNEL;
+            case NEW_ORDER, ORDER_CONFIRMED, ORDER_CANCELLED, ORDER_REFUNDED, PICKUP_ENDING_SOON,
+                 ORDER_PICKED_UP, ORDER_NO_SHOW -> ORDERS_CHANNEL;
             case NEW_REVIEW, RESTAURANT_APPROVED, RESTAURANT_REJECTED, RESTAURANT_SUSPENDED,
                  CATEGORY_REQUEST_ANSWERED, FAVORITE_POSTED, RESTAURANT_FLAGGED -> UPDATES_CHANNEL;
         };

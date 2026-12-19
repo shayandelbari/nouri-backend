@@ -183,6 +183,8 @@ public class TransactionService {
         TransactionResponse response = TransactionResponse.from(transactionRepository.save(transaction), false);
         //Never log the pickup code itself: it's what proves the client is the one picking up
         log.info("Order {} picked up (restaurant {})", transactionId, restaurantId);
+        orderNotifications.pickedUp(transaction);
+        orderNotifications.refreshRestaurant(transaction);
         return response;
     }
 
@@ -219,6 +221,7 @@ public class TransactionService {
                 log.error("Refund of order {} failed, it will be retried", transactionId, e);
             }
         }
+        orderNotifications.refreshRestaurant(cancelled);
         return TransactionResponse.from(cancelled, false);
     }
 
@@ -306,10 +309,11 @@ public class TransactionService {
                         && !paymentService.cancelPaymentIntent(transaction.getStripePaymentIntentId())) {
                     continue; //being paid right now
                 }
-                cancelWithStockBack(transaction.getId(),
+                Transaction expired = cancelWithStockBack(transaction.getId(),
                         current -> requireStatus(current, TransactionStatus.PENDING_PAYMENT, "No longer unpaid"),
                         "Not paid within " + orderProperties.paymentTimeout().toMinutes() + " minutes");
                 log.info("Order {} cancelled: not paid in time", transaction.getId());
+                orderNotifications.notPaidInTime(expired);
                 cancelled++;
             } catch (RuntimeException e) {
                 log.error("Could not expire unpaid order {}", transaction.getId(), e);
@@ -331,15 +335,17 @@ public class TransactionService {
                 continue;
             }
             try {
-                transactionRepository.runInTransaction(tx -> {
+                Transaction noShow = transactionRepository.runInTransaction(tx -> {
                     Transaction current = transactionRepository.findById(tx, transaction.getId())
                             .orElseThrow(() -> new NotFoundException("Order not found"));
                     //Picked up or cancelled since the query
                     requireStatus(current, TransactionStatus.PAID, "No longer paid");
                     current.setStatus(TransactionStatus.NO_SHOW);
-                    return transactionRepository.save(tx, current);
+                    transactionRepository.save(tx, current);
+                    return current;
                 });
                 log.info("Order {} marked as no-show", transaction.getId());
+                orderNotifications.notPickedUp(noShow);
                 marked++;
             } catch (RuntimeException e) {
                 log.error("Could not mark order {} as no-show", transaction.getId(), e);

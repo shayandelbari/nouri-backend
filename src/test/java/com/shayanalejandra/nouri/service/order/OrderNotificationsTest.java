@@ -70,6 +70,27 @@ class OrderNotificationsTest {
                 eq("Boulangerie cancelled your order. Reason: Out of bread"), any());
     }
 
+    @Test
+    void notPickedUp_tellsTheClientAndTheRestaurant() {
+        orderNotifications.notPickedUp(order());
+
+        verify(notificationService).notifyOnce(eq("o1"), eq("client-1"), eq(NotificationType.ORDER_NO_SHOW),
+                anyString(), contains("aren't refunded"), eq(ORDER));
+        verify(notificationService).notifyOnce(eq("o1"), eq("restaurant-1"), eq(NotificationType.ORDER_NO_SHOW),
+                anyString(), contains("at Plateau"), eq(ORDER));
+    }
+
+    @Test
+    void pickedUp_and_notPaidInTime_goToTheClient() {
+        orderNotifications.pickedUp(order());
+        orderNotifications.notPaidInTime(order());
+
+        verify(notificationService).notifyOnce(eq("o1"), eq("client-1"), eq(NotificationType.ORDER_PICKED_UP),
+                anyString(), contains("Boulangerie"), eq(ORDER));
+        verify(notificationService).notifyOnce(eq("o1"), eq("client-1"), eq(NotificationType.ORDER_CANCELLED),
+                anyString(), contains("wasn't paid in time"), eq(ORDER));
+    }
+
     private static Transaction order() {
         Transaction order = new Transaction();
         order.setId("o1");

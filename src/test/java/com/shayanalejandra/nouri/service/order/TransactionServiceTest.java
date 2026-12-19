@@ -188,14 +188,17 @@ class TransactionServiceTest {
     }
 
     @Test
-    void confirmPickup_rightCode_marksPickedUp() {
-        when(transactionRepository.findById("o1")).thenReturn(Optional.of(order(TransactionStatus.PAID)));
+    void confirmPickup_rightCode_marksPickedUp_andTellsTheClient() {
+        Transaction order = order(TransactionStatus.PAID);
+        when(transactionRepository.findById("o1")).thenReturn(Optional.of(order));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         TransactionResponse response = transactionService.confirmPickup("o1", new PickupRequest("123456"), RESTAURANT);
 
         assertThat(response.status()).isEqualTo(TransactionStatus.PICKED_UP);
         assertThat(response.pickedUpAt()).isNotNull();
+        verify(orderNotifications).pickedUp(order);
+        verify(orderNotifications).refreshRestaurant(order);
     }
 
     // -- cancelOrder (client) --
@@ -410,6 +413,8 @@ class TransactionServiceTest {
         assertThat(transactionService.expireUnpaidOrders()).isEqualTo(1);
         assertThat(old.getStatus()).isEqualTo(TransactionStatus.CANCELLED);
         assertThat(recent.getStatus()).isEqualTo(TransactionStatus.PENDING_PAYMENT);
+        verify(orderNotifications).notPaidInTime(old);
+        verifyNoMoreInteractions(orderNotifications);
     }
 
     @Test
@@ -438,6 +443,8 @@ class TransactionServiceTest {
         assertThat(late.getStatus()).isEqualTo(TransactionStatus.NO_SHOW);
         assertThat(onTime.getStatus()).isEqualTo(TransactionStatus.PAID);
         verifyNoInteractions(paymentService, postingRepository);
+        verify(orderNotifications).notPickedUp(late);
+        verifyNoMoreInteractions(orderNotifications);
     }
 
     @Test

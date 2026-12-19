@@ -71,6 +71,45 @@ public class OrderNotifications {
                 target(order));
     }
 
+    /** Client: the unpaid order ran out of time (TransactionService.expireUnpaidOrders). */
+    public void notPaidInTime(Transaction order) {
+        notificationService.notifyOnce(order.getId(), order.getClientId(), NotificationType.ORDER_CANCELLED,
+                "Order cancelled",
+                "Your order from " + order.getRestaurantName()
+                        + " wasn't paid in time, so it was cancelled. You weren't charged.",
+                target(order));
+    }
+
+    /** Client: the restaurant confirmed the pickup code. */
+    public void pickedUp(Transaction order) {
+        notificationService.notifyOnce(order.getId(), order.getClientId(), NotificationType.ORDER_PICKED_UP,
+                "Order picked up",
+                "Enjoy your food from " + order.getRestaurantName() + "! You can leave a review in your orders.",
+                target(order));
+    }
+
+    /** Client and restaurant: the pickup time is over and nobody came. */
+    public void notPickedUp(Transaction order) {
+        notificationService.notifyOnce(order.getId(), order.getClientId(), NotificationType.ORDER_NO_SHOW,
+                "Order not picked up",
+                "The pickup time of your order from " + order.getRestaurantName()
+                        + " is over. Orders that aren't picked up aren't refunded.",
+                target(order));
+        notificationService.notifyOnce(order.getId(), order.getRestaurantId(), NotificationType.ORDER_NO_SHOW,
+                "Order not picked up",
+                "The client didn't come in time for an order"
+                        + (order.getBranchName() == null ? "." : " at " + order.getBranchName() + "."),
+                target(order));
+    }
+
+    /**
+     * Restaurant: it handled this order itself, so there's nothing to tell it. But it may have done that on the website
+     * or on another phone, and its other phones must stop showing the order as waiting.
+     */
+    public void refreshRestaurant(Transaction order) {
+        notificationService.refreshPhones(order.getRestaurantId());
+    }
+
     /** Client: the payment arrived after the order was cancelled, so it goes back. */
     public void latePaymentRefunded(Transaction order) {
         notificationService.notifyOnce(order.getId(), order.getClientId(), NotificationType.ORDER_REFUNDED,

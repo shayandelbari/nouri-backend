@@ -33,12 +33,15 @@ public class Notification extends BaseEntity {
         RESTAURANT_REJECTED,
         RESTAURANT_SUSPENDED,
         CATEGORY_REQUEST_ANSWERED,
+        //ORDER_NO_SHOW (below) goes to the restaurant too
 
         //-- to clients --
         ORDER_CONFIRMED,
-        ORDER_CANCELLED,
+        ORDER_CANCELLED, //by the restaurant, or not paid in time
         ORDER_REFUNDED, //the payment arrived after the order was cancelled
         PICKUP_ENDING_SOON,
+        ORDER_PICKED_UP,
+        ORDER_NO_SHOW, //pickup time over, sent to the client and the restaurant
         FAVORITE_POSTED,
 
         //-- to admins --

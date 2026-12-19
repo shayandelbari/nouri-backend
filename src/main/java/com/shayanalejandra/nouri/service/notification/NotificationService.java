@@ -96,6 +96,15 @@ public class NotificationService {
         }
     }
 
+    /** Makes the user's phones load the open screen again. Nothing is shown or saved. Never throws. */
+    public void refreshPhones(String uid) {
+        try {
+            pushService.pushRefresh(uid);
+        } catch (RuntimeException e) {
+            log.error("Could not refresh the phones of {}", uid, e);
+        }
+    }
+
     // ------------------------------------------------------------------ the caller's inbox
 
     /** One page of the caller's notifications, newest first. before = null for the first page. limit is kept within 1-50. */

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -82,6 +83,16 @@ class PushServiceTest {
         when(firebaseMessaging.sendEach(anyList())).thenThrow(new IllegalStateException("FCM is down"));
 
         assertThatCode(() -> pushService.push(newOrder())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void pushRefresh_isSentToEveryDevice() throws Exception {
+        userHasDevices("d1", "d2");
+        fcmAnswers(success(), success());
+
+        pushService.pushRefresh(UID);
+
+        verify(firebaseMessaging).sendEach(argThat(messages -> messages.size() == 2));
     }
 
     @Test
