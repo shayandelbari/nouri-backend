@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.shayanalejandra.nouri.dto.report.FlaggedRestaurantResponse;
 import com.shayanalejandra.nouri.dto.report.ReportRequest;
+import com.shayanalejandra.nouri.dto.report.ReportResponse;
 import com.shayanalejandra.nouri.security.AdminOnly;
 import com.shayanalejandra.nouri.security.ClientOnly;
 import com.shayanalejandra.nouri.security.CurrentUid;
@@ -47,6 +48,13 @@ public class ReportController {
     @GetMapping("/me")
     public List<String> getMyReportedTransactions(@CurrentUid String uid) {
         return reportService.getMyReportedTransactionIds(uid);
+    }
+
+    /** Admin: every report, open and resolved, newest first (empty list if none). */
+    @AdminOnly
+    @GetMapping
+    public List<ReportResponse> getAllReports() {
+        return reportService.getAllReports();
     }
 
     /** Admin: the restaurants that need a decision, with their reports (empty list if none). */

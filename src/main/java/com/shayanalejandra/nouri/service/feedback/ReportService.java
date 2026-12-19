@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import com.google.cloud.Timestamp;
 import com.shayanalejandra.nouri.dto.report.FlaggedRestaurantResponse;
 import com.shayanalejandra.nouri.dto.report.ReportRequest;
+import com.shayanalejandra.nouri.dto.report.ReportResponse;
 import com.shayanalejandra.nouri.entity.feedback.Report;
 import com.shayanalejandra.nouri.entity.identity.User;
 import com.shayanalejandra.nouri.entity.notification.Notification.NotificationType;
@@ -118,6 +119,21 @@ public class ReportService {
                 .filter(restaurant -> restaurant.getStatus() == Restaurant.RestaurantStatus.APPROVED)
                 .map(restaurant -> FlaggedRestaurantResponse.from(restaurant, flagged.get(restaurant.getId())))
                 .sorted(Comparator.comparingInt(FlaggedRestaurantResponse::reportCount).reversed())
+                .toList();
+    }
+
+    /**
+     * Admin: every report, OPEN and RESOLVED, newest first, each with its restaurant's name.
+     * Flagging still only happens in getFlaggedRestaurants: this list is for reading.
+     */
+    public List<ReportResponse> getAllReports() {
+        List<Report> reports = reportRepository.findAll();
+        Map<String, Restaurant> restaurants = restaurantRepository.findAllByIds(
+                reports.stream().map(Report::getRestaurantId).toList());
+
+        return reports.stream()
+                .sorted(Comparator.comparing(Report::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(report -> ReportResponse.from(report, restaurants.get(report.getRestaurantId())))
                 .toList();
     }
 
